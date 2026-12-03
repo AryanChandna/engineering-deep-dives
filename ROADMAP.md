@@ -1,0 +1,71 @@
+# Roadmap
+
+Upcoming deep dives, in the order they will be published (a deliberately mixed order: systems, AI/ML, DSA, design and more).
+
+- [ ] Search engines: inverted index, BM25, learning to rank
+- [ ] CRDTs & collaborative editing (Google Docs, Figma, Automerge)
+- [ ] Node.js event loop & libuv internals; Python GIL, asyncio, free-threading
+- [ ] Concurrency: locks, lock-free, memory models, deadlocks
+- [ ] Engineering leadership skills: estimation, design docs, incident postmortems, influencing without authority
+- [ ] DSA: Graphs I - BFS/DFS, topological sort, cycle detection, union-find
+- [ ] System design: design a rate limiter / API gateway (algorithms + distributed)
+- [ ] CPU performance: caches, branch prediction, SIMD, false sharing, how to profile
+- [ ] Diffusion models & image generation, end to end
+- [ ] DSA: Binary search on answers, monotonic stack/queue
+- [ ] DSA: Arrays & hashing + two pointers + sliding window (patterns, invariants, 25 classic problems mapped)
+- [ ] WebAssembly, V8 and the JavaScript runtime model
+- [ ] LLM inference serving: batching, paged attention (vLLM), speculative decoding, quantization
+- [ ] Backpropagation & optimizers from first principles: autodiff, SGD, Adam, LR schedules, initialization
+- [ ] RAG at production quality: chunking, hybrid search, reranking, evals, failure modes
+- [ ] Storage engines & file systems: WAL, fsync, page cache, SSD behavior
+- [ ] DSA: Dynamic programming I - 1D/2D, knapsack, LIS/LCS, state design
+- [ ] Networking for backend engineers: TCP, TLS 1.3, HTTP/2 vs HTTP/3, load balancing
+- [ ] DSA: Graphs II - Dijkstra, Bellman-Ford, MST, 0-1 BFS, shortest-path variants
+- [ ] Observability: metrics/logs/traces, SLOs, error budgets, debugging p99
+- [ ] Operating systems: processes, threads, virtual memory, page tables, TLB, context switches
+- [ ] Time in distributed systems: clocks, Lamport/vector clocks, hybrid logical clocks, Spanner TrueTime
+- [ ] LLM evaluation: benchmarks, LLM-as-judge, offline/online evals
+- [ ] Reinforcement learning fundamentals: MDPs, policy gradients, PPO, GRPO and RL for LLMs
+- [ ] Bloom filters, HyperLogLog, count-min sketch and other probabilistic data structures
+- [ ] Fine-tuning: LoRA/QLoRA, SFT vs DPO vs RLHF, when not to fine-tune
+- [ ] Embeddings & vector DBs: HNSW, IVF-PQ, recall/latency trade-offs
+- [ ] Security for backend: authn/authz, OAuth2/OIDC, JWT pitfalls, OWASP
+- [ ] Postgres internals: MVCC, vacuum, WAL, query planner, EXPLAIN mastery
+- [ ] Database indexing internals: B-trees vs LSM trees, write/read amplification
+- [ ] Mechanistic interpretability: features, superposition, circuits, sparse autoencoders
+- [ ] System design: design a distributed job scheduler / workflow engine (Temporal)
+- [ ] Kubernetes internals: scheduler, controllers, networking, autoscaling
+- [ ] Retrieval & recommendation systems: two-tower models, candidate gen, ranking
+- [ ] Multimodal models & diffusion basics
+- [ ] Distributed consensus: Raft end-to-end, leader election, log replication, linearizability
+- [ ] DSA: Backtracking, tries, string algorithms (KMP, rolling hash)
+- [ ] System design: design a URL shortener + analytics at 100k QPS
+- [ ] Mixture of Experts, scaling laws, reasoning models (test-time compute)
+- [ ] Tokenization deep dive: BPE, SentencePiece, why tokenizers cause weird model failures
+- [ ] Garbage collection: mark-sweep, generational, concurrent GC (V8, JVM, Go)
+- [ ] Consistent hashing, sharding, rebalancing, hot keys
+- [ ] Data structures interviewers love: tries, heaps, segment trees, union-find (with patterns)
+- [ ] Caching at scale: consistency, stampedes, eviction, CDN, Redis internals
+- [ ] Classic ML: linear/logistic regression, trees, gradient boosting (XGBoost), bias-variance
+- [ ] Columnar databases & query engines: Parquet, vectorized execution, DuckDB, ClickHouse
+- [ ] Agentic systems design: tool calling, planning loops, memory, evals, guardrails
+- [ ] Probability & statistics for ML/engineering: Bayes, distributions, hypothesis testing, A/B tests
+- [ ] DNS, CDNs and how a request travels from browser to server
+- [ ] Information theory: entropy, cross-entropy, KL divergence, why LLMs minimise perplexity
+- [ ] Training at scale: data/tensor/pipeline parallelism, ZeRO, mixed precision
+- [ ] System design: design ChatGPT-style chat service at scale
+- [ ] System design: design WhatsApp / real-time messaging
+- [ ] Cryptography for engineers: hashing, symmetric/asymmetric, TLS handshake, signatures, key exchange
+- [ ] Linux networking & containers: namespaces, cgroups, iptables, how Docker works
+- [ ] API design: REST vs gRPC vs GraphQL, versioning, pagination, idempotency keys
+- [ ] Transactions & isolation levels: MVCC, anomalies, Postgres vs MySQL
+- [ ] Message delivery semantics, idempotency, outbox pattern, sagas
+- [ ] Git internals: objects, refs, packfiles, how merge and rebase really work
+- [ ] CNNs, ResNets and the history of deep learning breakthroughs
+- [ ] Load testing & capacity planning: queueing theory, Little's law, tail latency
+- [ ] DSA: Trees & BSTs, LCA, segment tree / Fenwick tree
+- [ ] Stream processing: windows, watermarks, Flink vs Kafka Streams
+- [ ] How a compiler works: lexing, parsing, SSA, optimization passes, JIT vs AOT (V8, PyPy)
+- [ ] DSA: Heaps, intervals, greedy proofs (exchange argument)
+- [ ] Kafka internals: partitions, ISR, exactly-once, consumer rebalancing
+- [ ] DSA: Dynamic programming II - intervals, bitmask, digit DP, trees

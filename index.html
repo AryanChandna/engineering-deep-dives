@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engineering Deep Dives</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f6,#131416);--ink:light-dark(#101114,#eceef1);--mute:light-dark(#5b6068,#9aa0a8);--rule:light-dark(#d5d8dc,#2c2f34);--acc:light-dark(#e04600,#ff6a2b)}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Geist,system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:48px max(16px,5vw)}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0 0 12px;font-weight:600}
+p{color:var(--mute);max-width:62ch}
+ol{list-style:none;padding:0;margin:32px 0;border-top:1px solid var(--rule)}
+li{border-bottom:1px solid var(--rule)}
+a.l{display:grid;grid-template-columns:3ch 1fr;gap:12px;padding:18px 0;color:inherit;text-decoration:none}
+a.l:hover b,a.l:focus-visible b{color:var(--acc)}
+.n{color:var(--mute);font-variant-numeric:tabular-nums}
+b{font-weight:600;font-size:19px;display:block}
+span.d{color:var(--mute);font-size:15px}
+footer a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+<h1>Engineering Deep Dives</h1>
+<p>One topic, one page, deep enough to answer any interview question on it. Mental models, internals, runnable code, an interview gauntlet, traps and a scored quiz.</p>
+<ol>
+<li><a class="l" href="lessons/transformers-from-scratch/"><span class="n">1</span><span><b>Transformers from scratch</b><span class="d">Attention, RoPE, the KV cache, and why LLM decoding is memory-bound</span></span></a></li>
+<li><a class="l" href="lessons/payments-system-design/"><span class="n">2</span><span><b>Designing a payments system</b><span class="d">Ledgers, double-entry, idempotency, payment state machines, reconciliation</span></span></a></li>
+</ol>
+<footer><p>Source and code on <a href="https://github.com/AryanChandna/engineering-deep-dives">GitHub</a>. Upcoming topics in the <a href="https://github.com/AryanChandna/engineering-deep-dives/blob/main/ROADMAP.md">roadmap</a>.</p></footer>
+</main>
+</body>
+</html>

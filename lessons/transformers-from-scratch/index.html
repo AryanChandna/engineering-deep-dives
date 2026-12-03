@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Transformers From Scratch</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: sticky table of contents on the left (desktop), one reading column; tensor shapes as the recurring motif */
+:root{
+  --bg:#f5f8f8; --panel:#ffffff; --fg:#13201f; --muted:#56706d; --line:#d5e1df;
+  --accent:#0e7c74; --accent-soft:#dff1ef; --warm:#b45309; --warm-soft:#fbeedd; --bad:#b42318; --good:#137a3a;
+  --code-bg:#eef4f3;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0c1413; --panel:#121d1c; --fg:#e2ecea; --muted:#8fa9a5; --line:#23332f;
+  --accent:#4fd1c5; --accent-soft:#143633; --warm:#f2b35b; --warm-soft:#3a2a14; --bad:#ff7a6e; --good:#5bd38a; --code-bg:#0f1a19; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0c1413; --panel:#121d1c; --fg:#e2ecea; --muted:#8fa9a5; --line:#23332f;
+  --accent:#4fd1c5; --accent-soft:#143633; --warm:#f2b35b; --warm-soft:#3a2a14; --bad:#ff7a6e; --good:#5bd38a; --code-bg:#0f1a19; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.65 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 4rem}
+.wrap{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:220px minmax(0,1fr);gap:48px}
+nav.toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 24px);align-self:start;padding-top:40px;font-size:14px}
+nav.toc ol{list-style:none;margin:0;padding:0;display:grid;gap:6px;counter-reset:t}
+nav.toc a{color:var(--muted);text-decoration:none}
+nav.toc a:hover,nav.toc a:focus-visible{color:var(--accent)}
+main{min-width:0;max-width:760px}
+header.hero{padding-block:40px 24px;border-bottom:1px solid var(--line)}
+.eyebrow{font:600 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font:700 clamp(2rem,5vw,3.1rem)/1.08 var(--display);margin:.4em 0 .3em;text-wrap:balance}
+h2{font:700 1.65rem/1.2 var(--display);margin:2.6em 0 .6em;text-wrap:balance;scroll-margin-top:24px}
+h3{font:600 1.15rem/1.3 var(--display);margin:1.8em 0 .4em}
+.lede{font-size:1.12rem;color:var(--muted);max-width:62ch}
+.shape{font:600 13px var(--mono);background:var(--accent-soft);color:var(--accent);padding:1px 6px;border-radius:4px;white-space:nowrap}
+code{font-family:var(--mono);font-size:.9em}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:8px;padding:16px;overflow-x:auto;font:13px/1.55 var(--mono)}
+.fig{margin:24px 0;overflow-x:auto}
+.fig svg{display:block;max-width:100%;height:auto}
+.fig figcaption{font-size:13px;color:var(--muted);margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+.tbl{overflow-x:auto;margin:16px 0}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.callout{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:16px 18px;margin:20px 0}
+.callout.warm{background:var(--warm-soft);border-color:transparent}
+.callout b.k{font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--warm);display:block;margin-bottom:4px}
+.math{font-family:var(--mono);font-size:14px;background:var(--code-bg);padding:10px 14px;border-radius:6px;overflow-x:auto;white-space:nowrap}
+details{border-bottom:1px solid var(--line);padding:10px 0}
+details summary{cursor:pointer;font-weight:500;list-style:none;display:flex;gap:10px}
+details summary::before{content:"+";font-family:var(--mono);color:var(--accent);width:1ch;flex:none}
+details[open] summary::before{content:"−"}
+details .ans{padding:8px 0 4px 1.6em;color:var(--fg)}
+.lvl{font:600 11px var(--mono);padding:2px 6px;border-radius:4px;flex:none;align-self:center}
+.lvl.j{background:var(--accent-soft);color:var(--accent)} .lvl.m{background:var(--warm-soft);color:var(--warm)} .lvl.s{background:var(--fg);color:var(--bg)}
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0}
+.calc label{font-size:12px;color:var(--muted);display:grid;gap:4px}
+.calc input,.calc select{font:14px var(--mono);padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);width:100%}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:12px}
+.out div{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg)}
+.out span{display:block;font-size:12px;color:var(--muted)}
+.out strong{font:600 1.25rem var(--mono);font-variant-numeric:tabular-nums}
+button{font:600 14px var(--body);background:var(--accent);color:var(--bg);border:0;border-radius:6px;padding:9px 16px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+.q{margin:18px 0;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.q p{margin:0 0 8px;font-weight:500}
+.q label{display:flex;gap:8px;padding:4px 0;cursor:pointer}
+.q.ok p{color:var(--good)} .q.no p{color:var(--bad)}
+.q .why{font-size:14px;color:var(--muted);margin-top:4px}
+#score{font:700 1.4rem var(--display);margin-left:12px}
+ul.traps li{margin-bottom:8px}
+@media (max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)} nav.toc{display:none}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+<nav class="toc" aria-label="Contents"><ol>
+<li><a href="#why">1 · Mental model</a></li>
+<li><a href="#mech">2 · Mechanics</a></li>
+<li><a href="#pos">2b · Positions</a></li>
+<li><a href="#kv">2c · KV cache</a></li>
+<li><a href="#mem">2d · Memory-bound</a></li>
+<li><a href="#trade">3 · Trade-offs</a></li>
+<li><a href="#code">4 · Code</a></li>
+<li><a href="#gauntlet">5 · Interview gauntlet</a></li>
+<li><a href="#traps">6 · Traps</a></li>
+<li><a href="#quiz">7 · Quiz + exercises</a></li>
+<li><a href="#read">8 · Reading</a></li>
+</ol></nav>
+
+<main>
+<header class="hero">
+<div class="eyebrow">Day 1 · AI/ML systems</div>
+<h1>Transformers from scratch</h1>
+<p class="lede">Attention, positional encodings, the KV cache, and why a GPU doing 989 TFLOPS spends most of its time generating text waiting on memory. You should be able to whiteboard a decoder block, size a KV cache in your head, and explain decode latency to a staff engineer.</p>
+<p>Notation: <span class="shape">T</span> tokens, <span class="shape">d</span> model width, <span class="shape">H</span> query heads, <span class="shape">H<sub>kv</sub></span> KV heads, <span class="shape">d<sub>h</sub>=d/H</span> head dim, <span class="shape">L</span> layers.</p>
+</header>
+
+<h2 id="why">1 · Why it matters, and the mental model</h2>
+<p>Before 2017, sequence models (RNNs, LSTMs) processed tokens one after another. That made training slow because step <em>t</em> waits for step <em>t−1</em>, and information from far back had to survive many squashing steps. The transformer (Vaswani et al., 2017) replaced recurrence with <strong>attention</strong>: every token looks directly at every other token in one matrix multiply. Training became fully parallel across the sequence, which is what let models scale to trillions of training tokens.</p>
+<div class="callout"><b>The mental model in one sentence.</b> A transformer is a stack of identical blocks, each of which lets tokens <em>exchange information</em> (attention) and then lets each token <em>think on its own</em> (the MLP), with a residual stream running through the whole thing that each block reads from and adds to.</div>
+<p>Think of the residual stream as a shared whiteboard of width <span class="shape">d</span> per token. Attention is the only place where tokens talk to each other. The MLP is where most parameters live (about two-thirds) and acts like a key-value memory of facts and features. Everything else (norms, embeddings, the output head) is plumbing.</p>
+<p>Modern LLMs (GPT, Llama, Claude-style models, Mistral, Qwen) are <strong>decoder-only</strong>: a causal mask stops token <em>t</em> from looking at tokens after it, and training is next-token prediction. Encoder-only (BERT) sees both directions and is used for embeddings and classification. Encoder-decoder (T5, the original paper) is used for translation-style tasks.</p>
+
+<h2 id="mech">2 · Deep mechanics</h2>
+<h3>The pipeline</h3>
+<ol>
+<li><strong>Tokenize.</strong> Text becomes integer IDs via BPE or a similar subword scheme. Llama 3 uses a 128,256-token vocabulary; roughly 1 token ≈ 0.75 English words.</li>
+<li><strong>Embed.</strong> Look up each ID in a <span class="shape">V × d</span> table → <span class="shape">T × d</span>.</li>
+<li><strong>L blocks</strong> of attention + MLP, each adding to the residual stream.</li>
+<li><strong>Final norm + unembed.</strong> Multiply by a <span class="shape">d × V</span> matrix (often tied to the embedding) → logits <span class="shape">T × V</span>. Softmax gives a next-token distribution at every position.</li>
+</ol>
+
+<figure class="fig">
+<svg viewBox="0 0 640 400" role="img" aria-label="Pre-norm decoder block: residual stream on the left, attention and MLP branches adding into it">
+<style>.bx{fill:var(--panel);stroke:var(--line);stroke-width:1.5}.ac{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5}.wm{fill:var(--warm-soft);stroke:var(--warm);stroke-width:1.5}.t{fill:var(--fg);font:500 13px var(--body)}.s{fill:var(--muted);font:12px var(--mono)}.ln{stroke:var(--muted);stroke-width:1.5;fill:none}.res{stroke:var(--accent);stroke-width:3;fill:none}</style>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+<line class="res" x1="120" y1="385" x2="120" y2="15"/>
+<text class="s" x="40" y="395">x  (T × d)</text>
+<text class="s" x="132" y="28">residual stream</text>
+<circle cx="120" cy="215" r="13" class="ac"/><text class="t" x="114" y="220">+</text>
+<circle cx="120" cy="75" r="13" class="ac"/><text class="t" x="114" y="80">+</text>
+<path class="ln" d="M120 345 H240" marker-end="url(#ar)"/>
+<rect x="240" y="328" width="120" height="34" rx="6" class="bx"/><text class="t" x="262" y="350">RMSNorm</text>
+<path class="ln" d="M360 345 H400" marker-end="url(#ar)"/>
+<rect x="400" y="318" width="210" height="54" rx="6" class="ac"/><text class="t" x="414" y="340">Q, K, V projections</text><text class="s" x="414" y="360">Wq d×d · Wk,Wv d×(H_kv·d_h)</text>
+<path class="ln" d="M505 318 V292" marker-end="url(#ar)"/>
+<rect x="400" y="240" width="210" height="52" rx="6" class="ac"/><text class="t" x="414" y="262">causal softmax(QKᵀ/√d_h)·V</text><text class="s" x="414" y="281">+ RoPE on Q,K · per head</text>
+<path class="ln" d="M400 225 H133" marker-end="url(#ar)"/><text class="s" x="230" y="219">·Wo (d×d)</text>
+<path class="ln" d="M505 240 V225 H400"/>
+<path class="ln" d="M120 175 H240" marker-end="url(#ar)"/>
+<rect x="240" y="158" width="120" height="34" rx="6" class="bx"/><text class="t" x="262" y="180">RMSNorm</text>
+<path class="ln" d="M360 175 H400" marker-end="url(#ar)"/>
+<rect x="400" y="148" width="210" height="54" rx="6" class="wm"/><text class="t" x="414" y="170">MLP (SwiGLU)</text><text class="s" x="414" y="190">d → ~3.5d → d</text>
+<path class="ln" d="M505 148 V85 H133" marker-end="url(#ar)"/>
+<text class="s" x="150" y="128">attention: tokens talk</text>
+<text class="s" x="150" y="112">MLP: each token thinks</text>
+</svg>
+<figcaption>One pre-norm decoder block (Llama-style). Each branch reads a normalized copy of the stream and <em>adds</em> its output back. Repeat L times (32 for Llama 3 8B, 80 for 70B).</figcaption>
+</figure>
+
+<h3>Scaled dot-product attention</h3>
+<p class="math">Attention(Q,K,V) = softmax( QKᵀ / √d_h + M ) · V</p>
+<p>For each head: <span class="shape">Q = X·W<sub>q</sub></span> is <span class="shape">T × d<sub>h</sub></span>, same for K and V. <span class="shape">QKᵀ</span> is the <span class="shape">T × T</span> score matrix: row <em>i</em> says how much token <em>i</em> wants to read from each token <em>j</em>. <span class="shape">M</span> is the causal mask (−∞ above the diagonal). Softmax turns each row into weights summing to 1, and multiplying by V produces a weighted average of value vectors.</p>
+<p><strong>Query</strong> = "what am I looking for", <strong>Key</strong> = "what do I contain", <strong>Value</strong> = "what I hand over if you pick me". Separating key from value lets a token be found by one feature but deliver another.</p>
+<div class="callout"><b>Why divide by √d<sub>h</sub>?</b> If q and k have independent entries with variance 1, their dot product has variance d<sub>h</sub> (std √d<sub>h</sub>). With d<sub>h</sub>=128, raw scores have std ≈ 11, so softmax becomes nearly one-hot and its gradient vanishes. Dividing by √d<sub>h</sub> restores variance 1.</div>
+
+<h3>Multi-head, MQA and GQA</h3>
+<p>Instead of one attention over width d, split into H heads of width d<sub>h</sub>=d/H, run them in parallel, concatenate, and project with <span class="shape">W<sub>o</sub></span>. Same FLOPs as one big head, but each head can learn a different relation (syntax, coreference, copying, position).</p>
+<div class="tbl"><table>
+<tr><th>Variant</th><th>Query heads</th><th>K/V heads</th><th>KV cache vs MHA</th><th>Used by</th></tr>
+<tr><td>MHA</td><td>H</td><td>H</td><td>1×</td><td>GPT-3, Llama 2 7B</td></tr>
+<tr><td>GQA</td><td>H</td><td>H/g (groups share)</td><td>1/g</td><td>Llama 3 (32 q, 8 kv → 4× smaller), Mistral</td></tr>
+<tr><td>MQA</td><td>H</td><td>1</td><td>1/H</td><td>PaLM, Falcon</td></tr>
+<tr><td>MLA</td><td>H</td><td>compressed latent</td><td>much smaller</td><td>DeepSeek-V2/V3</td></tr>
+</table></div>
+<p>GQA is the default today: near-MHA quality with a much smaller cache, because decode speed is dominated by reading K and V (section 2d).</p>
+
+<h3>The MLP, norms and residuals</h3>
+<ul>
+<li><strong>MLP:</strong> originally <code>W2·GELU(W1·x)</code> with 4× expansion. Llama uses SwiGLU: <code>W2·(SiLU(W1·x) ⊙ W3·x)</code> with hidden ≈ 8/3·d (14,336 for d=4096) so params stay near the 4× version.</li>
+<li><strong>Pre-norm vs post-norm:</strong> the original put LayerNorm after the residual add. Almost every modern LLM normalizes the branch input (pre-norm). This keeps an identity path through the network, so deep models train stably without careful warmup.</li>
+<li><strong>RMSNorm</strong> drops LayerNorm's mean subtraction and bias: <code>x / rms(x) · g</code>. It is cheaper and works as well.</li>
+</ul>
+
+<h3>Parameter and FLOP arithmetic you should do on a whiteboard</h3>
+<div class="tbl"><table>
+<tr><th>Quantity</th><th>Formula</th><th>Check</th></tr>
+<tr><td>Params per block (MHA, 4× MLP)</td><td>4d² (attn) + 8d² (MLP) = 12d²</td><td>GPT-3: 12·96·12288² ≈ 174B ✓</td></tr>
+<tr><td>Forward FLOPs per token</td><td>≈ 2N (+ attention 4·L·T·d)</td><td>8B model ≈ 16 GFLOP/token</td></tr>
+<tr><td>Training FLOPs</td><td>≈ 6·N·D (D = training tokens)</td><td>forward 2N + backward 4N</td></tr>
+<tr><td>Attention score memory</td><td>H·T² per layer</td><td>why long context needs FlashAttention</td></tr>
+</table></div>
+
+<h2 id="pos">2b · Positional encodings</h2>
+<p>Attention is <strong>permutation-equivariant</strong>: shuffle the input tokens and the outputs shuffle the same way. Without position information, "dog bites man" and "man bites dog" look identical. (The causal mask leaks some order, but not enough.)</p>
+<div class="tbl"><table>
+<tr><th>Scheme</th><th>How</th><th>Pros / cons</th></tr>
+<tr><td>Sinusoidal (2017)</td><td>Add PE(pos,2i)=sin(pos/10000^(2i/d)), cos for odd dims to the embedding</td><td>No params; extrapolates poorly in practice</td></tr>
+<tr><td>Learned absolute</td><td>Trainable vector per position (GPT-2, BERT)</td><td>Hard cap at the trained length</td></tr>
+<tr><td><strong>RoPE</strong></td><td>Rotate each pair of dims in q and k by angle pos·θ<sub>i</sub>, θ<sub>i</sub>=base<sup>−2i/d<sub>h</sub></sup></td><td>q·k depends only on relative offset; the standard today (Llama, Qwen, Mistral)</td></tr>
+<tr><td>ALiBi</td><td>Add −m·|i−j| bias to scores, one slope m per head</td><td>Good length extrapolation, no rotation</td></tr>
+</table></div>
+<p><strong>Why RoPE works:</strong> rotating q by angle mθ and k by nθ gives <code>q·k = Re[q̃ k̃* e^{i(m−n)θ}]</code>, which depends only on m−n. Low-index dims rotate fast (local position), high-index dims rotate slowly (long range). It is applied to Q and K only, never V, and is applied <em>before</em> caching K.</p>
+<p><strong>Context extension:</strong> rotation angles at positions beyond training are out of distribution. Fixes include position interpolation (scale positions down), NTK-aware scaling and YaRN (adjust frequencies per band), and raising the base (Llama 3 uses base 500,000 instead of 10,000).</p>
+
+<h2 id="kv">2c · The KV cache</h2>
+<p>Generation is autoregressive: produce a token, append it, run again. Naively, step t recomputes K and V for all t previous tokens, which is O(T²) work across a generation. But with a causal mask, the K and V of earlier tokens <strong>never change</strong> when new tokens arrive. So cache them.</p>
+
+<figure class="fig">
+<svg viewBox="0 0 640 250" role="img" aria-label="Prefill computes the full lower-triangular score matrix; decode computes one new row against cached keys">
+<style>.c0{fill:var(--panel);stroke:var(--line)}.c1{fill:var(--accent-soft);stroke:var(--accent)}.c2{fill:var(--warm-soft);stroke:var(--warm)}.lb{fill:var(--fg);font:500 13px var(--body)}.sm{fill:var(--muted);font:12px var(--mono)}</style>
+<g id="grid1"></g>
+<text class="lb" x="20" y="20">Prefill: whole prompt in one pass</text>
+<text class="lb" x="350" y="20">Decode: one new query row per step</text>
+<text class="sm" x="20" y="240">matrix-matrix · compute-bound</text>
+<text class="sm" x="350" y="240">matrix-vector · memory-bound</text>
+</svg>
+<figcaption>Rows are queries, columns are keys. Teal cells are computed, grey cells are masked. In decode, only the amber row is new; the amber column of keys and values comes from the cache plus one new entry.</figcaption>
+</figure>
+
+<p><strong>Two phases of inference:</strong></p>
+<ul>
+<li><strong>Prefill:</strong> process the whole prompt at once, fill the cache. Big matrix multiplies, compute-bound, determines <em>time to first token</em> (TTFT).</li>
+<li><strong>Decode:</strong> one token per step, read the entire cache plus all weights. Memory-bound, determines <em>time per output token</em> (TPOT / inter-token latency).</li>
+</ul>
+<p class="math">KV bytes = 2 (K and V) × L × H_kv × d_h × T × batch × bytes_per_elem</p>
+<div class="tbl"><table>
+<tr><th>Model</th><th>L</th><th>H<sub>kv</sub> × d<sub>h</sub></th><th>Per token (bf16)</th><th>At 8K ctx</th><th>At 128K ctx</th></tr>
+<tr><td>Llama 2 7B (MHA)</td><td>32</td><td>32 × 128</td><td>512 KiB</td><td>4 GiB</td><td>64 GiB</td></tr>
+<tr><td>Llama 3 8B (GQA)</td><td>32</td><td>8 × 128</td><td>128 KiB</td><td>1 GiB</td><td>16 GiB</td></tr>
+<tr><td>Llama 3 70B (GQA)</td><td>80</td><td>8 × 128</td><td>320 KiB</td><td>2.5 GiB</td><td>40 GiB</td></tr>
+</table></div>
+<p>At 128K context, one Llama 3 8B request's cache (16 GiB) is the same size as the model's weights. That is why serving systems obsess over the cache: it decides how many requests fit on a GPU, which decides throughput and cost.</p>
+
+<div class="callout"><b>Size it yourself</b>
+<div class="calc">
+<label for="preset">Preset<select id="preset"><option value="l3-8">Llama 3 8B</option><option value="l2-7">Llama 2 7B</option><option value="l3-70">Llama 3 70B</option></select></label>
+<label for="L">Layers L<input id="L" type="number" value="32"></label>
+<label for="hkv">KV heads<input id="hkv" type="number" value="8"></label>
+<label for="dh">Head dim<input id="dh" type="number" value="128"></label>
+<label for="ctx">Context tokens<input id="ctx" type="number" value="8192"></label>
+<label for="bs">Batch<input id="bs" type="number" value="1"></label>
+<label for="bytes">Bytes/elem<select id="bytes"><option value="2">2 (bf16)</option><option value="1">1 (fp8/int8)</option><option value="0.5">0.5 (int4)</option></select></label>
+<label for="np">Params (B)<input id="np" type="number" value="8" step="0.1"></label>
+<label for="bw">HBM TB/s<input id="bw" type="number" value="3.35" step="0.01"></label>
+</div>
+<div class="out">
+<div><span>KV cache</span><strong id="o-kv">–</strong></div>
+<div><span>Weights</span><strong id="o-w">–</strong></div>
+<div><span>Min ms per decode step</span><strong id="o-ms">–</strong></div>
+<div><span>Max tokens/s per sequence</span><strong id="o-tps">–</strong></div>
+</div>
+<p style="font-size:13px;color:var(--muted);margin:10px 0 0">Lower bound assumes every decode step reads all weights plus the whole cache once from HBM (H100 SXM ≈ 3.35 TB/s). Real systems reach roughly 60–80% of this.</p>
+</div>
+
+<h3>Serving tricks built on the cache</h3>
+<ul>
+<li><strong>PagedAttention (vLLM):</strong> stores the cache in fixed-size blocks (e.g. 16 tokens) like OS virtual memory pages. The vLLM paper measured earlier systems wasting 60–80% of KV memory to fragmentation and over-reservation; paging cuts waste to under 4% and allows sharing prefixes between requests.</li>
+<li><strong>Continuous batching:</strong> add and remove sequences from the batch at every step instead of waiting for the slowest one.</li>
+<li><strong>Prefix caching:</strong> reuse the KV of a shared system prompt across requests.</li>
+<li><strong>KV quantization</strong> (fp8/int8), <strong>sliding-window attention</strong> (Mistral), and <strong>eviction</strong> (StreamingLLM keeps the first few "attention sink" tokens plus a recent window).</li>
+<li><strong>Prefill/decode disaggregation:</strong> run the two phases on different GPU pools because they stress different hardware limits.</li>
+</ul>
+
+<h2 id="mem">2d · Why decode is memory-bound</h2>
+<p>A GPU has two budgets: <strong>compute</strong> (H100 SXM ≈ 989 TFLOPS dense bf16) and <strong>memory bandwidth</strong> (≈ 3.35 TB/s HBM3). Their ratio, ≈ 295 FLOPs per byte, is the <strong>ridge point</strong>. A kernel doing fewer FLOPs per byte loaded than that waits on memory.</p>
+<p>At batch 1, a decode step multiplies each weight once (2 FLOPs: multiply + add) after loading it (2 bytes in bf16): <strong>arithmetic intensity ≈ 1 FLOP/byte</strong>, about 300× below the ridge. For an 8B model:</p>
+<ul>
+<li>Bytes moved: 16 GB of weights → 16e9 / 3.35e12 ≈ <strong>4.8 ms</strong> per token (≈ 209 tokens/s ceiling).</li>
+<li>FLOPs: 16 GFLOP → 16e9 / 989e12 ≈ <strong>0.016 ms</strong>. The tensor cores are idle about 99% of the time.</li>
+</ul>
+<p>Batching B sequences reuses each loaded weight B times, so intensity ≈ B. Throughput grows almost linearly with batch until either you hit the ridge (B ≈ 300) or the KV cache fills memory. The cache does not batch away: each sequence has its own K and V, so attention in decode stays memory-bound regardless of batch size.</p>
+
+<figure class="fig">
+<svg viewBox="0 0 620 300" role="img" aria-label="Roofline: performance rises with arithmetic intensity until about 295 FLOPs per byte, then flattens at 989 TFLOPS">
+<style>.ax{stroke:var(--muted);stroke-width:1}.gr{stroke:var(--line);stroke-width:1}.rf{stroke:var(--accent);stroke-width:3;fill:none}.tk{fill:var(--muted);font:11px var(--mono)}.pt{fill:var(--warm)}.pl{fill:var(--fg);font:500 12px var(--body)}</style>
+<line class="gr" x1="60" y1="20" x2="560" y2="20"/><line class="gr" x1="60" y1="100" x2="560" y2="100"/><line class="gr" x1="60" y1="180" x2="560" y2="180"/>
+<line class="gr" x1="226.7" y1="20" x2="226.7" y2="260"/><line class="gr" x1="393.3" y1="20" x2="393.3" y2="260"/>
+<line class="ax" x1="60" y1="260" x2="560" y2="260"/><line class="ax" x1="60" y1="20" x2="60" y2="260"/>
+<text class="tk" x="56" y="276">1</text><text class="tk" x="218" y="276">10</text><text class="tk" x="382" y="276">100</text><text class="tk" x="544" y="276">1000</text>
+<text class="tk" x="300" y="294">FLOPs per byte (log)</text>
+<text class="tk" x="40" y="264">1</text><text class="tk" x="34" y="184">10</text><text class="tk" x="28" y="104">100</text><text class="tk" x="22" y="24">1000</text>
+<text class="tk" x="8" y="140" transform="rotate(-90 14 140)">TFLOPS (log)</text>
+<path class="rf" d="M60 218 L471.7 20.4 L560 20.4"/>
+<line class="ax" x1="471.7" y1="20" x2="471.7" y2="260" stroke-dasharray="4 4"/>
+<text class="tk" x="420" y="44">ridge ≈ 295</text>
+<circle class="pt" cx="60" cy="218" r="6"/><text class="pl" x="72" y="238">decode, batch 1 (≈3 TFLOPS)</text>
+<circle class="pt" cx="310.9" cy="97.6" r="6"/><text class="pl" x="320" y="122">decode, batch 32</text>
+<circle class="pt" cx="523" cy="20.4" r="6"/><text class="pl" x="440" y="60">prefill</text>
+</svg>
+<figcaption>H100 SXM roofline (bf16 dense: 989 TFLOPS, 3.35 TB/s). Left of the ridge, speed = bandwidth × intensity. Batch-1 decode runs at about 0.3% of peak compute.</figcaption>
+</figure>
+
+<p><strong>What follows from this:</strong> quantizing weights to int4 speeds up batch-1 decode ~3–4× mostly because it moves fewer bytes, not because math is cheaper. <strong>Speculative decoding</strong> lets a small draft model propose k tokens that the big model verifies in one pass; verification of k tokens costs about the same memory traffic as generating one, so you can get 2–3× speedups with identical output distribution.</p>
+
+<h3>FlashAttention</h3>
+<p>Standard attention writes the <span class="shape">T × T</span> score matrix to HBM, reads it for softmax, writes it again, reads it for the V multiply. FlashAttention tiles Q, K and V into blocks that fit in on-chip SRAM, uses an <strong>online softmax</strong> (keep a running max and running sum, rescale as new blocks arrive), and never materializes the full matrix. Result: exact same output, O(T) extra memory instead of O(T²), and 2–4× faster because it is IO-aware. It does not change the O(T²) FLOPs.</p>
+
+<h2 id="trade">3 · Trade-offs, failure modes, field notes</h2>
+<div class="tbl"><table>
+<tr><th>Issue</th><th>What happens</th><th>Mitigations</th></tr>
+<tr><td>Quadratic attention</td><td>Compute grows with T²; 128K context = 16,384× the score work of 1K</td><td>FlashAttention, sliding window, sparse/linear attention, state-space hybrids (Mamba, Jamba)</td></tr>
+<tr><td>KV memory</td><td>Long contexts cap batch size and throughput</td><td>GQA/MQA/MLA, KV quantization, paging, prefix sharing</td></tr>
+<tr><td>Lost in the middle</td><td>Models use facts at the start and end of long contexts better than the middle (Liu et al., 2023)</td><td>Put key info near the end, rerank retrieved chunks, long-context training</td></tr>
+<tr><td>Length extrapolation</td><td>Quality collapses past the trained length</td><td>RoPE scaling (PI, NTK, YaRN), ALiBi, continued training on long data</td></tr>
+<tr><td>Attention sinks</td><td>The first token absorbs large attention mass; evicting it breaks streaming generation</td><td>Keep the first few tokens' KV (StreamingLLM)</td></tr>
+<tr><td>Training instability</td><td>Loss spikes, exploding logits in deep or wide models</td><td>Pre-norm, QK-norm, logit soft-capping, lower LR, z-loss</td></tr>
+<tr><td>Prefill vs decode interference</td><td>A long prompt's prefill stalls other users' decode steps</td><td>Chunked prefill, disaggregated serving</td></tr>
+</table></div>
+<div class="callout warm"><b class="k">Production rule of thumb</b>Latency targets (TTFT, TPOT) and cost per token pull in opposite directions. Bigger batches lower cost per token but raise each user's TPOT. Every serving config is a point on that curve.</div>
+
+<h2 id="code">4 · Runnable code: a tiny GPT with RoPE and a KV cache</h2>
+<p>NumPy only (<code>pip install numpy</code>). It builds a 2-layer decoder with RoPE, RMSNorm and a SiLU MLP, runs the whole sequence once without a cache, then runs prefill + token-by-token decode with a cache, and checks they match.</p>
+<pre><code>import numpy as np
+rng = np.random.default_rng(0)
+V, D, H, L, T = 50, 64, 4, 2, 10          # vocab, d_model, heads, layers, seq len
+Dh = D // H
+
+def init():
+    p = {&quot;wte&quot;: rng.normal(0, .02, (V, D))}
+    for l in range(L):
+        p[l] = dict(wqkv=rng.normal(0, .02, (D, 3*D)), wo=rng.normal(0, .02, (D, D)),
+                    w1=rng.normal(0, .02, (D, 4*D)), w2=rng.normal(0, .02, (4*D, D)))
+    return p
+
+def rmsnorm(x): return x / np.sqrt((x**2).mean(-1, keepdims=True) + 1e-6)
+
+def rope(x, pos):                          # x: (H, T, Dh), pos: (T,)
+    half = Dh // 2
+    freqs = 10000 ** (-np.arange(half) / half)
+    ang = pos[:, None] * freqs[None, :]    # (T, half)
+    cos, sin = np.cos(ang), np.sin(ang)
+    x1, x2 = x[..., :half], x[..., half:]
+    return np.concatenate([x1*cos - x2*sin, x1*sin + x2*cos], -1)
+
+def softmax(z):
+    z = z - z.max(-1, keepdims=True); e = np.exp(z); return e / e.sum(-1, keepdims=True)
+
+def block(x, w, pos, cache=None):
+    T_new = x.shape[0]
+    qkv = rmsnorm(x) @ w[&quot;wqkv&quot;]                          # (T, 3D)
+    q, k, v = [a.reshape(T_new, H, Dh).transpose(1, 0, 2) for a in np.split(qkv, 3, -1)]
+    q, k = rope(q, pos), rope(k, pos)
+    if cache is not None:                                  # append new K,V to the cache
+        if &quot;k&quot; in cache:
+            k = np.concatenate([cache[&quot;k&quot;], k], 1); v = np.concatenate([cache[&quot;v&quot;], v], 1)
+        cache[&quot;k&quot;], cache[&quot;v&quot;] = k, v
+    T_all = k.shape[1]
+    s = q @ k.transpose(0, 2, 1) / np.sqrt(Dh)             # (H, T_new, T_all)
+    # causal mask: query at absolute position pos[i] may see keys 0..pos[i]
+    mask = np.arange(T_all)[None, :] &gt; pos[:, None]
+    s = np.where(mask[None], -np.inf, s)
+    a = softmax(s) @ v                                     # (H, T_new, Dh)
+    x = x + a.transpose(1, 0, 2).reshape(T_new, D) @ w[&quot;wo&quot;]
+    h = rmsnorm(x) @ w[&quot;w1&quot;]
+    return x + (h * (1 / (1 + np.exp(-h)))) @ w[&quot;w2&quot;]      # SiLU MLP
+
+def forward(p, ids, pos, caches=None):
+    x = p[&quot;wte&quot;][ids]
+    for l in range(L):
+        x = block(x, p[l], pos, None if caches is None else caches[l])
+    return rmsnorm(x) @ p[&quot;wte&quot;].T                         # tied output head
+
+p = init()
+ids = rng.integers(0, V, T)
+full = forward(p, ids, np.arange(T))                       # one pass, no cache
+caches = [dict() for _ in range(L)]
+forward(p, ids[:6], np.arange(6), caches)                  # prefill 6 tokens
+steps = [forward(p, ids[t:t+1], np.array([t]), caches) for t in range(6, T)]  # decode 1 at a time
+inc = np.concatenate(steps)
+print(&quot;max |full - cached| for last 4 positions:&quot;, np.abs(full[6:] - inc).max())
+print(&quot;cache K shape per layer (heads, tokens, head_dim):&quot;, caches[0][&quot;k&quot;].shape)</code></pre>
+<p>Expected output (verified):</p>
+<pre><code>max |full - cached| for last 4 positions: 3.7e-16
+cache K shape per layer (heads, tokens, head_dim): (4, 10, 16)</code></pre>
+<p><strong>Read it for these details:</strong> RoPE is applied to K <em>before</em> it goes into the cache; the mask uses absolute positions, so a decode step's single query sees every cached key; the output head is tied to the embedding.</p>
+
+<h2 id="gauntlet">5 · Interview gauntlet</h2>
+<p>Answer out loud before opening. <span class="lvl j">JR</span> junior, <span class="lvl m">MID</span> mid/senior, <span class="lvl s">STAFF</span> staff.</p>
+<div id="gq"></div>
+
+<h2 id="traps">6 · Common wrong answers and traps</h2>
+<ul class="traps">
+<li><strong>"The KV cache stores attention scores."</strong> It stores K and V projections per layer, per KV head. Scores are recomputed every step for the new query.</li>
+<li><strong>"There's a Q cache too."</strong> Past queries are never needed again, only the current token's query.</li>
+<li><strong>"FlashAttention approximates attention."</strong> It is exact. It reduces memory traffic, not FLOPs.</li>
+<li><strong>"Decode is slow because attention is O(T²)."</strong> At typical context lengths, decode is slow because it is memory-bandwidth bound on reading weights. The per-step attention work is O(T), not O(T²).</li>
+<li><strong>"Multi-head attention costs H times more."</strong> Heads split d; total FLOPs match single-head attention of width d.</li>
+<li><strong>"√d scaling is for numerical overflow."</strong> It is about keeping softmax out of saturation so gradients flow.</li>
+<li><strong>"GQA shrinks the model."</strong> It barely changes parameter count; it shrinks the KV cache.</li>
+<li><strong>"RoPE is added to embeddings."</strong> It rotates Q and K inside each attention layer; V and the residual stream never see it.</li>
+<li><strong>"Temperature changes the model's beliefs."</strong> It only rescales logits at sampling time.</li>
+<li><strong>"Bigger batch always helps."</strong> Throughput rises, per-user latency rises, and the KV cache caps it.</li>
+</ul>
+
+<h2 id="quiz">7 · 10-minute self-quiz</h2>
+<div id="quizbox"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h3>Hands-on exercises</h3>
+<ol>
+<li><strong>Add GQA to the tiny GPT.</strong> Use 4 query heads and 2 KV heads (each KV head serves two query heads with <code>np.repeat</code>). Confirm cached vs uncached still match, and that the cache is half the size.</li>
+<li><strong>Measure the memory wall.</strong> In PyTorch on any GPU (Colab works), time a <code>[1, d] × [d, d]</code> matmul versus <code>[64, d] × [d, d]</code> for d=8192. Compute achieved GB/s and TFLOPS for each, and place both points on the roofline above.</li>
+<li><strong>Capacity planning.</strong> You serve Llama 3 70B in bf16 on 4× H100 80GB (320 GB total). Weights take 140 GB. With 8K-context requests, how many concurrent sequences fit? (Answer: about 180 GB free ÷ 2.5 GiB ≈ 67, minus activation and framework overhead, so plan for ~50.) What changes with an fp8 KV cache?</li>
+</ol>
+
+<h2 id="read">8 · Further reading</h2>
+<ul>
+<li>Vaswani et al., <a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a> (2017)</li>
+<li>Su et al., <a href="https://arxiv.org/abs/2104.09864">RoFormer: Rotary Position Embedding</a> (2021)</li>
+<li>Shazeer, <a href="https://arxiv.org/abs/1911.02150">Fast Transformer Decoding: One Write-Head is All You Need</a> (MQA, 2019)</li>
+<li>Ainslie et al., <a href="https://arxiv.org/abs/2305.13245">GQA</a> (2023)</li>
+<li>Dao et al., <a href="https://arxiv.org/abs/2205.14135">FlashAttention</a> (2022)</li>
+<li>Kwon et al., <a href="https://arxiv.org/abs/2309.06180">vLLM / PagedAttention</a> (2023)</li>
+<li>Leviathan et al., <a href="https://arxiv.org/abs/2211.17192">Speculative Decoding</a> (2023)</li>
+<li>Xiao et al., <a href="https://arxiv.org/abs/2309.17453">StreamingLLM / attention sinks</a> (2023)</li>
+<li>Liu et al., <a href="https://arxiv.org/abs/2307.03172">Lost in the Middle</a> (2023)</li>
+<li>Karpathy, <a href="https://github.com/karpathy/nanoGPT">nanoGPT</a> and the "Let's build GPT" video</li>
+<li>kipply, <a href="https://kipp.ly/transformer-inference-arithmetic/">Transformer Inference Arithmetic</a></li>
+</ul>
+</main>
+</div>
+
+<script>
+(function(){
+// causal grids
+const ns="http://www.w3.org/2000/svg", g=document.getElementById("grid1"), n=6, s=30;
+function cell(x,y,c){const r=document.createElementNS(ns,"rect");r.setAttribute("x",x);r.setAttribute("y",y);r.setAttribute("width",s-3);r.setAttribute("height",s-3);r.setAttribute("rx",3);r.setAttribute("class",c);g.appendChild(r);}
+for(let i=0;i<n;i++)for(let j=0;j<n;j++){cell(40+j*s,40+i*s,j<=i?"c1":"c0");cell(370+j*s,40+i*s,i===n-1?"c2":(j<=i?"c0":"c0"));}
+
+// calculator
+const P={"l3-8":[32,8,128,8],"l2-7":[32,32,128,7],"l3-70":[80,8,128,70]};
+const $=id=>document.getElementById(id);
+function fmt(b){return b>=1073741824?(b/1073741824).toFixed(2)+" GiB":(b/1048576).toFixed(1)+" MiB";}
+function calc(){const L=+$("L").value,h=+$("hkv").value,d=+$("dh").value,T=+$("ctx").value,B=+$("bs").value,by=+$("bytes").value,N=+$("np").value*1e9,bw=+$("bw").value*1e12;
+ const kv=2*L*h*d*T*B*by, w=N*2; $("o-kv").textContent=fmt(kv); $("o-w").textContent=fmt(w);
+ const ms=(kv+w)/bw*1000; $("o-ms").textContent=ms.toFixed(2); $("o-tps").textContent=(1000/ms).toFixed(0);}
+$("preset").addEventListener("change",e=>{const p=P[e.target.value];$("L").value=p[0];$("hkv").value=p[1];$("dh").value=p[2];$("np").value=p[3];calc();});
+document.querySelectorAll(".calc input,.calc select").forEach(el=>el.addEventListener("input",calc)); calc();
+
+// gauntlet
+const G=[
+["j","What problem did transformers solve compared with RNNs?","RNNs process tokens sequentially, so training can't parallelize across the sequence and long-range information decays through many steps. Attention connects every pair of positions directly (path length 1) and the whole sequence trains in parallel with matrix multiplies, which maps well onto GPUs."],
+["j","Walk through scaled dot-product attention with shapes.","X is T×d. Per head, Q=XWq, K=XWk, V=XWv are T×d_h. Scores S=QKᵀ/√d_h are T×T. Add the causal mask (−∞ above diagonal), softmax each row, multiply by V → T×d_h. Concatenate heads → T×d, multiply by Wo (d×d), add to residual."],
+["j","Why divide by √d_k?","Dot products of d_k-dimensional vectors with unit-variance entries have variance d_k. Large scores push softmax to one-hot, where gradients are near zero. Dividing by √d_k keeps score variance near 1."],
+["j","What is the causal mask and why do decoder-only models need it?","It sets scores for future positions to −∞ so token t only attends to 0..t. Training predicts the next token at every position in parallel, so without the mask each position could read the answer."],
+["j","Why do we need positional encodings?","Attention is permutation-equivariant: it treats the input as a set. Position info (absolute, RoPE, ALiBi) is needed to distinguish word order."],
+["m","Explain the KV cache. What exactly is stored and why is it valid?","For each layer and each KV head, the K and V vectors of every previous token. Valid because with causal masking, earlier tokens' K and V depend only on earlier tokens, so they never change when new tokens are appended. Each decode step computes Q, K, V only for the new token, appends K and V, and attends over the full cache."],
+["m","Compute the KV cache for Llama 3 8B at 32K context, batch 4, bf16.","2 × 32 layers × 8 KV heads × 128 dims × 2 bytes = 131,072 B = 128 KiB per token. × 32,768 tokens × 4 = 16 GiB."],
+["m","Prefill vs decode: which is compute-bound and why?","Prefill processes all prompt tokens together, so each weight load is reused across T tokens (high arithmetic intensity): compute-bound, sets TTFT. Decode processes one token per sequence, about 1 FLOP per byte at batch 1: memory-bound, sets time per output token."],
+["m","Why does GQA exist and what does it trade?","Decode speed and concurrency are limited by KV-cache size and bandwidth. GQA lets groups of query heads share one K/V head, cutting the cache by H/H_kv (4× for Llama 3) with little quality loss. MQA (1 KV head) saves more but loses more quality and can be less stable."],
+["m","How does RoPE encode relative position?","It rotates each 2-D pair of q and k dims by angle position×θ_i. The dot product of a rotated q at m and k at n depends only on (m−n). Applied to Q and K in every layer, not V, and not added to embeddings."],
+["m","What does FlashAttention change and what doesn't it change?","It computes exact attention in SRAM-sized tiles with an online softmax, never writing the T×T matrix to HBM. Memory falls from O(T²) to O(T) and wall-clock speed improves 2–4× from less memory traffic. FLOPs stay O(T²)."],
+["m","Why does int4 weight quantization speed up single-user generation?","Batch-1 decode time ≈ bytes read / bandwidth. Int4 weights are 4× smaller than bf16, so each step reads ~4× fewer bytes. The speedup comes from bandwidth, and dequantization cost hides under the memory stall."],
+["s","Estimate the max tokens/s for a 70B model, bf16, one H100... then fix it.","140 GB doesn't fit in 80 GB, so it needs at least 2 GPUs with tensor parallelism. With 2× H100 (6.7 TB/s combined): 140e9/6.7e12 ≈ 21 ms/token ≈ 48 tok/s ceiling at batch 1, before communication overhead. Fixes: fp8 (70 GB, fits on one GPU, ~48 tok/s on one), int4 (~35 GB, ~95 tok/s), speculative decoding, or batching for throughput."],
+["s","Design a serving system for a chat product with long system prompts. What do you optimize?","Prefix caching for the shared system prompt (skip its prefill), PagedAttention for memory efficiency, continuous batching, chunked prefill so long prompts don't stall decodes, possibly prefill/decode disaggregation. Track TTFT and TPOT p50/p99 per tier, set batch-size caps from the latency SLO, and size KV memory per GPU from expected context distribution."],
+["s","Speculative decoding: why does it preserve the output distribution and when does it fail to help?","A draft model proposes k tokens. The target scores all k in one forward pass. Each token is accepted with probability min(1, p_target/p_draft); on rejection, sample from the normalized residual (p_target − p_draft)+. This rejection-sampling scheme gives exactly the target distribution. It doesn't help when acceptance rate is low (draft disagrees often) or when you're already compute-bound at large batch."],
+["s","Your 128K-context feature has bad accuracy on facts in the middle of documents. Diagnose.","Known 'lost in the middle' effect, plus possible RoPE extrapolation if the model wasn't trained at that length. Check: needle-in-a-haystack eval by position. Mitigate: retrieve and rerank so relevant chunks sit near the end, shorten context, use a model trained for long context, or apply YaRN-style scaling with long-context fine-tuning."],
+["s","Where do the parameters live, and how would you cut inference cost for a fixed quality bar?","≈ 12d² per block: one-third attention, two-thirds MLP (SwiGLU). Cost levers: distillation into a smaller model, quantization (weights and KV), GQA/MLA for cache, MoE to activate fewer params per token, speculative decoding, and batching/caching at the serving layer. Measure with task evals, not perplexity alone."],
+["s","Why is pre-norm standard and what's the catch?","Pre-norm keeps an unnormalized residual path from input to output, so gradients flow through deep stacks without warmup tricks. The catch: the residual stream's magnitude grows with depth, so later layers contribute relatively less and the final norm is required; some models add QK-norm or sandwich norms to control activation growth."]
+];
+const gq=document.getElementById("gq");
+G.forEach(([l,q,a])=>{const d=document.createElement("details");const lab={j:"JR",m:"MID",s:"STAFF"}[l];
+ d.innerHTML='<summary><span class="lvl '+l+'">'+lab+'</span><span>'+q+'</span></summary><div class="ans">'+a+'</div>';gq.appendChild(d);});
+
+// quiz
+const Q=[
+["Llama 3 8B has 32 layers, 8 KV heads, head dim 128. KV cache per token in bf16?",["32 KiB","128 KiB","512 KiB","1 MiB"],1,"2·32·8·128·2 bytes = 131,072 B."],
+["Batch-1 decode on an H100 is limited mainly by…",["Tensor-core FLOPs","PCIe bandwidth","HBM bandwidth","Tokenizer speed"],2,"Arithmetic intensity ≈ 1 FLOP/byte, far below the ~295 ridge."],
+["FlashAttention…",["Approximates softmax","Reduces attention FLOPs to O(T)","Is exact and cuts HBM traffic","Only helps inference"],2,"Tiling + online softmax; same math, less memory traffic."],
+["Which tensors does RoPE rotate?",["Q and K","K and V","Q, K and V","The token embeddings"],0,"Relative position must enter the q·k dot product only."],
+["GQA with 32 query heads and 8 KV heads shrinks the KV cache by…",["2×","4×","8×","32×"],1,"32/8 = 4."],
+["Why scale scores by 1/√d_h?",["Prevent integer overflow","Keep softmax from saturating","Normalize V","Make heads independent"],1,"Score variance grows with d_h."],
+["Speculative decoding preserves the target model's distribution because…",["The draft is distilled","Of the rejection-sampling acceptance rule","Temperature is set to 0","Only greedy decoding is used"],1,"Accept with min(1, p/q), resample from the residual on rejection."],
+["Roughly how many FLOPs to train an N-parameter model on D tokens?",["2ND","4ND","6ND","12ND"],2,"Forward 2N + backward 4N per token."],
+["Which phase determines time-to-first-token?",["Decode","Prefill","Sampling","Detokenization"],1,"Prefill processes the whole prompt before the first output token."],
+["Doubling batch size in memory-bound decode roughly…",["Halves per-step latency","Doubles throughput with little latency change","Doubles per-step latency","Has no effect"],1,"Weights are loaded once per step and reused across the batch, until KV or compute limits bite."]
+];
+const qb=document.getElementById("quizbox");
+Q.forEach(([q,opts],i)=>{const d=document.createElement("div");d.className="q";d.id="q"+i;
+ d.innerHTML='<p>'+(i+1)+'. '+q+'</p>'+opts.map((o,j)=>'<label><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'"> '+o+'</label>').join("")+'<div class="why" hidden></div>';qb.appendChild(d);});
+document.getElementById("grade").addEventListener("click",()=>{let sc=0;Q.forEach(([,,c,w],i)=>{const d=document.getElementById("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)sc++;d.className="q "+(ok?"ok":"no");const why=d.querySelector(".why");why.hidden=false;why.textContent=(ok?"Correct. ":"Answer: "+Q[i][1][c]+". ")+w;});document.getElementById("score").textContent=sc+" / "+Q.length;});
+})();
+</script>
+</body>
+</html>

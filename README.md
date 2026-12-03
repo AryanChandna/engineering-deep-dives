@@ -1,0 +1,39 @@
+# Engineering Deep Dives
+
+One topic, one page, enough depth to answer any interview question on it from junior to staff level.
+
+Each lesson is a single self-contained HTML page with:
+
+1. **Mental model**: why the topic exists and the first-principles picture
+2. **Deep mechanics**: internals, diagrams and real numbers
+3. **Trade-offs and failure modes** seen in production
+4. **Runnable code** you can execute and modify (in each lesson's `code/` folder)
+5. **Interview gauntlet**: 15-20 questions from junior to staff, answers hidden until you open them
+6. **Common traps**: the wrong answers interviewers listen for
+7. **Self-quiz** (scored in the page) and hands-on exercises
+8. **Further reading**: the canonical papers, docs and posts
+
+## Read online
+
+Browse the lessons at **https://aryanchandna.github.io/engineering-deep-dives/**, or open any `lessons/<topic>/index.html` locally in a browser.
+
+## Lessons
+
+| # | Topic | Area | Code |
+|---|---|---|---|
+| 1 | [Transformers from scratch](lessons/transformers-from-scratch/index.html): attention, RoPE, the KV cache, why decoding is memory-bound | AI/ML systems | [`tiny_gpt.py`](lessons/transformers-from-scratch/code/tiny_gpt.py) (NumPy) |
+| 2 | [Designing a payments system](lessons/payments-system-design/index.html): ledgers, double-entry, idempotency, state machines, reconciliation | System design | [`ledger.py`](lessons/payments-system-design/code/ledger.py) (stdlib) |
+
+New lessons are added regularly. See [ROADMAP.md](ROADMAP.md) for what's coming.
+
+## Running the code
+
+```bash
+pip install numpy                                   # only needed for the transformers lesson
+python3 lessons/transformers-from-scratch/code/tiny_gpt.py
+python3 lessons/payments-system-design/code/ledger.py
+```
+
+## Contributing
+
+Found an error, a better explanation or a missing interview question? Open an issue or a pull request. Corrections with a source are especially welcome.

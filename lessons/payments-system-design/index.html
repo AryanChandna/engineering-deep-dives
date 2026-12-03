@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Payments System Design</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer, money handled with care
+   IDEA: a journal page from a ledger, where every posting must balance to zero
+   PICTURE: a live journal entry at the top that re-balances as you change the order
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer for credits; Geist + Geist Mono for figures
+   LAYOUT: long reading column with a section strip; diagrams and tables scroll inside their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#e04600,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none} .scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+.mono,code,pre,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.journal{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.journal .ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+td.n,th.n{text-align:right;white-space:nowrap}
+.cr{color:var(--or)}
+.total td{border-top:2px solid var(--ink);font-weight:600}
+.pill{display:inline-block;font-size:13px;padding:2px 10px;border-radius:99px;background:var(--or-soft);color:var(--or)}
+.pill.ok{background:transparent;border:1px solid var(--ok);color:var(--ok)}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px;color:var(--ink)}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q input{width:auto;min-height:0}
+.q.ok p{color:var(--ok)} .q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+@media(prefers-reduced-motion:no-preference){.flash{animation:fl .5s ease}@keyframes fl{from{background:var(--or-soft)}to{background:transparent}}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · system design · 3 Dec 2026</div>
+<h1>Designing a payments system</h1>
+<p class="lede">Ledgers, double-entry, idempotency, payment state machines and reconciliation. Every serious fintech interview (Razorpay, Stripe, PhonePe, Juspay, Cred) circles these ideas. The goal: design money movement that never loses or duplicates a paisa, even when every network call can fail.</p>
+</header>
+
+<div class="journal" aria-label="Live journal entry">
+<div class="ctl">
+<label for="amt">Order amount (₹)<input id="amt" type="number" value="1000" min="1" step="0.01"></label>
+<label for="fee">Platform fee (%)<input id="fee" type="number" value="2" min="0" step="0.1"></label>
+<label for="psp">PSP fee (%)<input id="psp" type="number" value="1.8" min="0" step="0.1"></label>
+</div>
+<div class="tbl"><table id="jt"><thead><tr><th>Account</th><th>Type</th><th class="n">Debit</th><th class="n">Credit</th></tr></thead><tbody></tbody></table></div>
+<div id="jcheck" style="font-size:14px"></div>
+</div>
+<p style="font-size:13px;color:var(--mute);margin-top:0">One captured card payment as a journal entry. Amounts are stored as integer paise; change the inputs and the entry still balances.</p>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#flow">Money flow</a><a href="#ledger">Ledger</a><a href="#idem">Idempotency</a><a href="#sm">State machine</a><a href="#recon">Reconciliation</a><a href="#scale">Scale</a><a href="#trade">Trade-offs</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>A payments system is a distributed system where the business cares about <strong>correctness over availability</strong>. Losing an hour of uptime costs revenue. Charging a customer twice, or paying a merchant money you never received, costs trust, regulatory attention and real cash.</p>
+<div class="note"><strong>Three ideas carry the whole design.</strong><br>1. The <strong>ledger</strong> is the source of truth: append-only, double-entry, every journal sums to zero.<br>2. Every external call is <strong>at-least-once</strong>, so every operation is <strong>idempotent</strong>.<br>3. You never trust your own view alone: <strong>reconciliation</strong> compares it against the PSP and the bank every day.</div>
+<p>Everything else (state machines, outbox, sagas, hot-account sharding) is machinery to keep those three true under retries, crashes and scale.</p>
+
+<h2 id="flow">How money actually moves</h2>
+<h3>Cards: authorization is not money</h3>
+<figure class="fig">
+<svg viewBox="0 0 760 330" role="img" aria-label="Card payment lifecycle across customer, merchant, PSP, card network and issuer">
+<style>.l{stroke:var(--rule);stroke-width:1.5}.h{fill:var(--ink);font:600 13px Geist,sans-serif}.t{fill:var(--ink);font:13px Geist,sans-serif}.m{fill:var(--mute);font:12px "Geist Mono",monospace}.ar{stroke:var(--ink);stroke-width:1.5;fill:none}.ao{stroke:var(--or);stroke-width:2;fill:none}</style>
+<defs><marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker><marker id="ko" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--or)"/></marker></defs>
+<text class="h" x="40" y="24">Customer</text><text class="h" x="180" y="24">Merchant</text><text class="h" x="320" y="24">PSP / acquirer</text><text class="h" x="480" y="24">Card network</text><text class="h" x="640" y="24">Issuer bank</text>
+<line class="l" x1="70" y1="34" x2="70" y2="320"/><line class="l" x1="210" y1="34" x2="210" y2="320"/><line class="l" x1="365" y1="34" x2="365" y2="320"/><line class="l" x1="525" y1="34" x2="525" y2="320"/><line class="l" x1="675" y1="34" x2="675" y2="320"/>
+<path class="ar" d="M70 60H206" marker-end="url(#k)"/><text class="t" x="90" y="54">card details</text>
+<path class="ar" d="M210 88H361" marker-end="url(#k)"/><text class="t" x="222" y="82">authorize ₹1,000</text>
+<path class="ar" d="M365 116H521" marker-end="url(#k)"/><path class="ar" d="M525 128H671" marker-end="url(#k)"/>
+<text class="m" x="540" y="148">check funds, place hold</text>
+<path class="ar" d="M675 168H369" marker-end="url(#k)"/><text class="t" x="430" y="162">approved + auth code</text>
+<text class="m" x="222" y="196">order confirmed: no money moved yet</text>
+<path class="ao" d="M210 222H361" marker-end="url(#ko)"/><text class="t" x="222" y="216">capture (same day or later)</text>
+<path class="ao" d="M365 252H671" marker-end="url(#ko)"/><text class="t" x="420" y="246">clearing: batch files, end of day</text>
+<path class="ao" d="M675 290H369" marker-end="url(#ko)"/><text class="t" x="420" y="284">settlement: funds move, T+1 / T+2</text>
+<path class="ao" d="M365 312H214" marker-end="url(#ko)"/><text class="t" x="224" y="306">payout minus fees</text>
+</svg>
+<figcaption>Black arrows are real-time messages; orange arrows move money, in batches, days later. Your system sees "success" long before any rupee arrives.</figcaption>
+</figure>
+<ul>
+<li><strong>Authorization</strong>: the issuer checks the card and places a hold. Holds typically expire after about 7 days if not captured.</li>
+<li><strong>Capture</strong>: the merchant says "take it". Can be immediate (auto-capture) or delayed (hotels, marketplaces that ship first).</li>
+<li><strong>Clearing and settlement</strong>: networks exchange batch files and net positions; money lands with the acquirer, then the merchant, on T+1 to T+3 depending on the agreement.</li>
+<li><strong>Chargebacks</strong> can arrive weeks later (card network rules allow roughly 120 days for many reasons). Your ledger must model money that can come back.</li>
+</ul>
+<h3>UPI: push, real-time, still reconciled</h3>
+<p>UPI is a push payment: the payer's app (payer PSP) sends a collect or pay request through NPCI to the payer's bank, which debits and credits the payee's bank in seconds. Volumes passed 20 billion transactions a month in 2025. Because the debit happens in real time, the classic UPI failure is the <strong>deemed or pending</strong> state: the payer was debited but the response timed out. The protocol handles this with status-check APIs and auto-reversal timelines mandated by the regulator, and you handle it with a state machine that treats "unknown" as a first-class state.</p>
+
+<h2 id="ledger">The ledger: double-entry from first principles</h2>
+<p>Single-entry ("balance = balance − 100") loses the <em>why</em>: where did the money go? Double-entry records every movement as at least two <strong>entries</strong> in one <strong>journal</strong> (transaction) whose signed amounts sum to zero. Money is never created or destroyed inside the system, only moved between accounts.</p>
+<div class="tbl"><table>
+<thead><tr><th>Account type</th><th>Normal balance</th><th>Increases with</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>Asset</td><td>Debit</td><td>Debit</td><td>Bank, PSP receivable</td></tr>
+<tr><td>Liability</td><td>Credit</td><td>Credit</td><td>Merchant payable, customer wallet balance</td></tr>
+<tr><td>Revenue</td><td>Credit</td><td>Credit</td><td>Platform fees</td></tr>
+<tr><td>Expense</td><td>Debit</td><td>Debit</td><td>PSP fees paid</td></tr>
+<tr><td>Equity</td><td>Credit</td><td>Credit</td><td>Owner capital</td></tr>
+</tbody></table></div>
+<p>The identity <strong>Assets = Liabilities + Equity + (Revenue − Expenses)</strong> holds after every journal. In code, store debits as positive and credits as negative; then the invariant is simply <code>SUM(amount) = 0</code> per journal and across the whole table.</p>
+<h3>Rules that are non-negotiable</h3>
+<ul>
+<li><strong>Integer minor units</strong> (paise, cents) or a fixed-point decimal. Never floats: <code>0.1 + 0.2 ≠ 0.3</code>. Note some currencies have 0 decimals (JPY) or 3 (KWD, BHD), so store the exponent per currency.</li>
+<li><strong>Append-only.</strong> No UPDATE or DELETE of entries. A refund or correction is a new journal that reverses or adjusts. Audit, debugging and regulators all depend on this.</li>
+<li><strong>One currency per entry.</strong> FX is two journals through an FX clearing account per currency, with the rate recorded.</li>
+<li><strong>Balances are derived.</strong> A cached balance column is an optimization; it must always equal the sum of entries, and you should be able to rebuild it.</li>
+<li><strong>Every journal links to the outside world</strong>: payment id, PSP reference, bank UTR. Reconciliation is impossible without those keys.</li>
+</ul>
+<h3>Schema</h3>
+<pre><code>accounts(id, type, currency, owner_id, balance, version)
+journals(id, idempotency_key UNIQUE, kind, external_ref, created_at, reverses_journal_id)
+entries(id, journal_id, account_id, amount_minor BIGINT, currency)
+-- invariant: for each journal_id, SUM(amount_minor) = 0 (check in the same DB transaction)</code></pre>
+<p>Wallet balances that can't go negative add a check inside the transaction: lock the account row (<code>SELECT … FOR UPDATE</code>) or use an optimistic <code>version</code> compare-and-swap, verify <code>balance + delta ≥ 0</code>, then write.</p>
+
+<h2 id="idem">Idempotency: making retries safe</h2>
+<p>A client sends "charge ₹1,000", the response is lost, the client retries. Without protection, you charge twice. The fix is an <strong>idempotency key</strong>: a client-generated unique id per logical operation, sent with every retry.</p>
+<ol>
+<li>On request, insert <code>(key, request_hash, status='in_progress')</code> with a unique constraint. If the insert conflicts, look at the existing row.</li>
+<li>Existing and <strong>completed</strong>: return the stored response; do no work.</li>
+<li>Existing and <strong>in progress</strong>: return 409 or wait; never run the work twice concurrently.</li>
+<li>Existing with a <strong>different request hash</strong>: reject; the client reused a key for a different operation.</li>
+<li>Do the work, store the response with the key in the same transaction as the ledger write where possible.</li>
+</ol>
+<p>Stripe's API, the reference design, keeps idempotency keys for 24 hours. Keys must also flow <strong>downstream</strong>: when you call the PSP, pass your own stable key (often the payment attempt id) so their side dedupes too.</p>
+<div class="note"><strong>The unknown-outcome rule.</strong> When a call to the PSP times out, you do not know if money moved. Never retry with a new key and never mark it failed. Mark it <code>UNKNOWN</code>, then resolve with a status query or the PSP's webhook, and finally reconciliation.</div>
+<h3>Exactly-once is built, not given</h3>
+<p>Queues and webhooks are at-least-once. Exactly-once <em>effects</em> = at-least-once delivery + idempotent consumers (dedupe table keyed by event id). To publish an event reliably after a DB write, use the <strong>transactional outbox</strong>: write the event row in the same transaction as the ledger journal, and a relay process publishes it to Kafka and marks it sent. No dual-write gap.</p>
+
+<h2 id="sm">The payment state machine</h2>
+<figure class="fig">
+<svg viewBox="0 0 760 250" role="img" aria-label="Payment state machine">
+<style>.s{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.so{fill:var(--or-soft);stroke:var(--or);stroke-width:1.5}.st{fill:var(--ink);font:500 13px Geist,sans-serif}.e{stroke:var(--mute);stroke-width:1.5;fill:none}.et{fill:var(--mute);font:11px "Geist Mono",monospace}</style>
+<defs><marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>
+<rect class="s" x="20" y="95" width="100" height="40" rx="8"/><text class="st" x="44" y="120">CREATED</text>
+<rect class="s" x="170" y="95" width="120" height="40" rx="8"/><text class="st" x="188" y="120">AUTHORIZING</text>
+<rect class="so" x="170" y="185" width="120" height="40" rx="8"/><text class="st" x="200" y="210">UNKNOWN</text>
+<rect class="s" x="340" y="95" width="120" height="40" rx="8"/><text class="st" x="360" y="120">AUTHORIZED</text>
+<rect class="s" x="510" y="95" width="110" height="40" rx="8"/><text class="st" x="530" y="120">CAPTURED</text>
+<rect class="s" x="650" y="95" width="100" height="40" rx="8"/><text class="st" x="664" y="120">SETTLED</text>
+<rect class="s" x="340" y="15" width="120" height="40" rx="8"/><text class="st" x="374" y="40">FAILED</text>
+<rect class="s" x="510" y="185" width="110" height="40" rx="8"/><text class="st" x="526" y="210">REFUNDED</text>
+<rect class="s" x="510" y="15" width="110" height="40" rx="8"/><text class="st" x="538" y="40">VOIDED</text>
+<path class="e" d="M120 115H166" marker-end="url(#m2)"/>
+<path class="e" d="M290 115H336" marker-end="url(#m2)"/>
+<path class="e" d="M460 115H506" marker-end="url(#m2)"/>
+<path class="e" d="M620 115H646" marker-end="url(#m2)"/>
+<path class="e" d="M230 95V35H336" marker-end="url(#m2)"/><text class="et" x="240" y="30">declined</text>
+<path class="e" d="M230 135V181" marker-end="url(#m2)"/><text class="et" x="236" y="160">timeout</text>
+<path class="e" d="M290 205H320V125H336" marker-end="url(#m2)"/><text class="et" x="296" y="198">status=ok</text>
+<path class="e" d="M400 95V59" marker-end="url(#m2)"/>
+<path class="e" d="M440 95V35H506" marker-end="url(#m2)"/><text class="et" x="452" y="30">void</text>
+<path class="e" d="M565 135V181" marker-end="url(#m2)"/><text class="et" x="572" y="160">refund</text>
+</svg>
+<figcaption>States only move forward along defined edges. UNKNOWN is explicit, resolved by status query, webhook or reconciliation.</figcaption>
+</figure>
+<ul>
+<li>Persist the state and enforce transitions with a conditional update: <code>UPDATE payments SET state='CAPTURED' WHERE id=? AND state='AUTHORIZED'</code>. Zero rows updated means someone else moved it; re-read.</li>
+<li>Webhooks arrive <strong>out of order and duplicated</strong>. Apply only transitions that are legal from the current state, and dedupe by event id.</li>
+<li>Each state change that moves money writes a ledger journal in the same DB transaction.</li>
+<li>Multi-step flows (charge customer, pay seller, award points) are <strong>sagas</strong>: each step has a compensating action (refund, reversal), orchestrated by a workflow engine such as Temporal or a durable state table.</li>
+</ul>
+
+<h2 id="recon">Reconciliation: trust, then verify every day</h2>
+<figure class="fig">
+<svg viewBox="0 0 760 220" role="img" aria-label="Three-way reconciliation between internal ledger, PSP settlement report and bank statement">
+<style>.b{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.bo{fill:var(--or-soft);stroke:var(--or);stroke-width:1.5}.bt{fill:var(--ink);font:600 14px Geist,sans-serif}.bs{fill:var(--mute);font:12px "Geist Mono",monospace}.c{stroke:var(--ink);stroke-width:1.5;fill:none;stroke-dasharray:5 4}</style>
+<rect class="b" x="20" y="30" width="200" height="80" rx="10"/><text class="bt" x="40" y="60">Internal ledger</text><text class="bs" x="40" y="84">payment_id, amount,</text><text class="bs" x="40" y="100">psp_ref, captured_at</text>
+<rect class="b" x="280" y="30" width="200" height="80" rx="10"/><text class="bt" x="300" y="60">PSP settlement file</text><text class="bs" x="300" y="84">psp_ref, gross, fee,</text><text class="bs" x="300" y="100">net, settlement_id</text>
+<rect class="b" x="540" y="30" width="200" height="80" rx="10"/><text class="bt" x="560" y="60">Bank statement</text><text class="bs" x="560" y="84">UTR, credit amount,</text><text class="bs" x="560" y="100">value date</text>
+<path class="c" d="M220 70H280"/><path class="c" d="M480 70H540"/>
+<text class="bs" x="210" y="134">match on psp_ref + amount</text><text class="bs" x="470" y="134">match on settlement_id/UTR = SUM(net)</text>
+<rect class="bo" x="200" y="150" width="360" height="56" rx="10"/><text class="bt" x="220" y="174">Breaks queue</text><text class="bs" x="220" y="194">missing · amount mismatch · timing · duplicate</text>
+</svg>
+<figcaption>Three-way reconciliation: each transaction to the PSP report, and each PSP payout batch to the bank credit.</figcaption>
+</figure>
+<p>Every day (often T+1, after settlement files land), match records across sources and classify every difference:</p>
+<div class="tbl"><table>
+<thead><tr><th>Break</th><th>Typical cause</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>In PSP, not in ledger</td><td>Webhook lost, client timed out, crash before write</td><td>Create the missing journal from the PSP record; fix the root cause</td></tr>
+<tr><td>In ledger, not in PSP</td><td>We marked success on an unknown outcome; settlement delayed</td><td>Status query; wait one cycle; else reverse</td></tr>
+<tr><td>Amount mismatch</td><td>Fee change, partial capture, FX rounding</td><td>Adjustment journal with a reason code</td></tr>
+<tr><td>Timing</td><td>Captured 23:59, settled next cycle</td><td>Auto-clears; alert if it ages past N days</td></tr>
+<tr><td>Duplicate</td><td>Retry without idempotency</td><td>Refund the duplicate; incident review</td></tr>
+</tbody></table></div>
+<p>Good systems auto-match over 99% of volume and route the rest to an ops queue with ageing SLAs. The match rate and the age of the oldest open break are among the most important health metrics a payments team watches.</p>
+
+<h2 id="scale">Scaling the ledger</h2>
+<ul>
+<li><strong>Start with Postgres.</strong> Serializable or careful row locking on one primary handles thousands of journals per second, which covers most companies for years. Correctness first.</li>
+<li><strong>Hot accounts.</strong> The platform's fee account or a big merchant's payable is touched by every payment, so its row lock serializes everything. Fixes: split it into N sub-accounts and pick one at random (sum on read), or post entries without updating a balance row and aggregate asynchronously.</li>
+<li><strong>Sharding</strong> by account owner works until a journal spans shards. Then you need a two-phase protocol or a design where cross-shard journals go through a clearing account with an async second leg.</li>
+<li><strong>Purpose-built ledgers</strong> (TigerBeetle, internal systems at Stripe, Square, Uber, Airbnb) batch transfers and use strict schemas to reach very high throughput with strong guarantees.</li>
+<li><strong>Read paths</strong> (statements, dashboards) go to replicas or a warehouse; the write path stays small and strict.</li>
+<li>Reference scale: Visa says its network can handle about 65,000 transaction messages per second.</li>
+</ul>
+<h3>Security and compliance you must name</h3>
+<ul>
+<li><strong>PCI DSS</strong>: don't store card numbers; use the PSP's tokenization and hosted fields so card data never touches your servers, keeping you in the smallest compliance scope.</li>
+<li><strong>India specifics</strong>: RBI's card-on-file tokenization (since Oct 2022) bars merchants from storing card data; RBI's 2018 data-localization circular requires payment data to be stored in India; UPI follows NPCI's dispute and auto-reversal timelines.</li>
+<li><strong>Webhooks</strong>: verify HMAC signatures and timestamps, reject replays.</li>
+<li><strong>Auditability</strong>: who did what, when, under which idempotency key.</li>
+</ul>
+
+<h2 id="trade">Trade-offs and failure modes</h2>
+<div class="tbl"><table>
+<thead><tr><th>Decision</th><th>Option A</th><th>Option B</th><th>Usual answer</th></tr></thead>
+<tbody>
+<tr><td>Consistency</td><td>Strong (single SQL primary)</td><td>Eventual (NoSQL, async)</td><td>Strong for ledger and balances; eventual for analytics and notifications</td></tr>
+<tr><td>Balance storage</td><td>Cached column updated in-transaction</td><td>Derived on read from entries</td><td>Cached for wallets that need checks; derived plus snapshots elsewhere</td></tr>
+<tr><td>Capture</td><td>Auto-capture</td><td>Auth then capture later</td><td>Delayed capture when fulfilment can fail (ride-hailing, hotels)</td></tr>
+<tr><td>PSP strategy</td><td>Single PSP</td><td>Multiple with smart routing</td><td>Multiple at scale: success-rate routing and failover, at the cost of more reconciliation</td></tr>
+<tr><td>Sync vs async API</td><td>Return final result</td><td>Return pending, notify later</td><td>Async with polling or webhook; UPI and bank transfers are inherently async</td></tr>
+</tbody></table></div>
+<h3>Classic failure modes</h3>
+<ul>
+<li><strong>Double charge</strong> from client retries without idempotency, or from retrying a timed-out PSP call with a new key.</li>
+<li><strong>Phantom success</strong>: marking paid on a 200 from your own queue rather than the PSP's confirmation.</li>
+<li><strong>Float rounding</strong> leaking paise across millions of transactions until reconciliation never balances.</li>
+<li><strong>Dual write</strong>: DB commit succeeded, Kafka publish failed (or vice versa). Fix with the outbox.</li>
+<li><strong>Webhook ordering</strong>: "refunded" processed before "captured" and rejected forever.</li>
+<li><strong>Clock and cut-off bugs</strong>: settlement cut-offs in a different time zone; a transaction at 23:59:59 IST belongs to which day?</li>
+</ul>
+
+<h2 id="code">Runnable code: a ledger with idempotency and reconciliation</h2>
+<p>Pure Python standard library (sqlite3). It posts balanced journals in integer paise, replays a retried request instead of double-posting, refunds by reversal, settles, proves the global sum is zero, and reconciles against a PSP report.</p>
+<button class="copy" id="cp" type="button">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;Minimal double-entry ledger: integer minor units, idempotency keys,
+reversals instead of updates, and a reconciliation pass. Stdlib only.&quot;&quot;&quot;
+import sqlite3, hashlib, json
+
+db = sqlite3.connect(&quot;:memory:&quot;, isolation_level=None)
+db.executescript(&quot;&quot;&quot;
+CREATE TABLE accounts(id TEXT PRIMARY KEY, kind TEXT NOT NULL,      -- asset|liability|revenue|expense
+                      currency TEXT NOT NULL, balance INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE journal(id INTEGER PRIMARY KEY, idem_key TEXT UNIQUE NOT NULL, req_hash TEXT NOT NULL,
+                     memo TEXT, external_ref TEXT, reverses INTEGER REFERENCES journal(id));
+CREATE TABLE entries(journal_id INTEGER NOT NULL REFERENCES journal(id), account TEXT NOT NULL REFERENCES accounts(id),
+                     amount INTEGER NOT NULL);                       -- +debit / -credit, in paise
+&quot;&quot;&quot;)
+
+def open_account(acc, kind, cur=&quot;INR&quot;):
+    db.execute(&quot;INSERT INTO accounts(id, kind, currency) VALUES (?,?,?)&quot;, (acc, kind, cur))
+
+def post(idem_key, legs, memo=&quot;&quot;, external_ref=None, reverses=None):
+    &quot;&quot;&quot;legs: list of (account, amount_paise). Debits positive, credits negative. Must sum to 0.&quot;&quot;&quot;
+    if sum(a for _, a in legs) != 0:
+        raise ValueError(&quot;unbalanced journal&quot;)
+    req_hash = hashlib.sha256(json.dumps([legs, memo, external_ref], sort_keys=True).encode()).hexdigest()
+    db.execute(&quot;BEGIN IMMEDIATE&quot;)                                    # serialize writers (row locks in Postgres)
+    try:
+        row = db.execute(&quot;SELECT id, req_hash FROM journal WHERE idem_key=?&quot;, (idem_key,)).fetchone()
+        if row:                                                      # replay of the same key
+            db.execute(&quot;ROLLBACK&quot;)
+            if row[1] != req_hash:
+                raise ValueError(&quot;idempotency key reused with a different request&quot;)
+            return row[0], &quot;replayed&quot;
+        jid = db.execute(&quot;INSERT INTO journal(idem_key, req_hash, memo, external_ref, reverses) VALUES (?,?,?,?,?)&quot;,
+                         (idem_key, req_hash, memo, external_ref, reverses)).lastrowid
+        for acc, amt in legs:
+            db.execute(&quot;INSERT INTO entries VALUES (?,?,?)&quot;, (jid, acc, amt))
+            db.execute(&quot;UPDATE accounts SET balance = balance + ?, version = version + 1 WHERE id=?&quot;, (amt, acc))
+        db.execute(&quot;COMMIT&quot;)
+        return jid, &quot;posted&quot;
+    except Exception:
+        db.execute(&quot;ROLLBACK&quot;); raise
+
+def reverse(idem_key, jid, memo=&quot;reversal&quot;):
+    legs = [(a, -amt) for a, amt in db.execute(&quot;SELECT account, amount FROM entries WHERE journal_id=?&quot;, (jid,))]
+    return post(idem_key, legs, memo, reverses=jid)
+
+def bal(acc): return db.execute(&quot;SELECT balance FROM accounts WHERE id=?&quot;, (acc,)).fetchone()[0]
+
+# Chart of accounts for a marketplace that collects through a PSP
+open_account(&quot;psp_receivable&quot;, &quot;asset&quot;)          # money the PSP owes us
+open_account(&quot;bank&quot;, &quot;asset&quot;)
+open_account(&quot;merchant_payable&quot;, &quot;liability&quot;)    # money we owe the merchant
+open_account(&quot;fee_revenue&quot;, &quot;revenue&quot;)
+open_account(&quot;psp_fee_expense&quot;, &quot;expense&quot;)
+
+# 1) Customer pays Rs 1,000.00 for order 42; we keep a 2% fee; the PSP charges us 1.8%
+legs = [(&quot;psp_receivable&quot;, 100000 - 1800), (&quot;psp_fee_expense&quot;, 1800),
+        (&quot;merchant_payable&quot;, -98000), (&quot;fee_revenue&quot;, -2000)]
+print(post(&quot;order-42-capture&quot;, legs, &quot;capture order 42&quot;, external_ref=&quot;pay_ABC&quot;))
+print(post(&quot;order-42-capture&quot;, legs, &quot;capture order 42&quot;, external_ref=&quot;pay_ABC&quot;))   # client retry -&gt; replayed
+# 2) Another order, later refunded with a reversal (never UPDATE or DELETE history)
+j2, _ = post(&quot;order-43-capture&quot;, [(&quot;psp_receivable&quot;, 49100), (&quot;psp_fee_expense&quot;, 900),
+                                   (&quot;merchant_payable&quot;, -49000), (&quot;fee_revenue&quot;, -1000)], &quot;capture 43&quot;, &quot;pay_DEF&quot;)
+reverse(&quot;order-43-refund&quot;, j2)
+# 3) The PSP settles order 42 to our bank
+post(&quot;settle-2026-12-03&quot;, [(&quot;bank&quot;, 98200), (&quot;psp_receivable&quot;, -98200)], &quot;PSP settlement&quot;, &quot;stl_001&quot;)
+
+total = db.execute(&quot;SELECT SUM(amount) FROM entries&quot;).fetchone()[0]
+print(&quot;sum of all entries (must be 0):&quot;, total)
+print({a: bal(a) for a in [&quot;bank&quot;, &quot;psp_receivable&quot;, &quot;merchant_payable&quot;, &quot;fee_revenue&quot;, &quot;psp_fee_expense&quot;]})
+
+# 4) Reconciliation: our live captures vs the PSP&#x27;s settlement report
+psp_report = [{&quot;ref&quot;: &quot;pay_ABC&quot;, &quot;net&quot;: 98200}, {&quot;ref&quot;: &quot;pay_XYZ&quot;, &quot;net&quot;: 5000}]   # pay_XYZ unknown to us
+ours = {r: n for r, n in db.execute(
+    &quot;SELECT j.external_ref, e.amount FROM journal j JOIN entries e ON e.journal_id=j.id &quot;
+    &quot;WHERE e.account=&#x27;psp_receivable&#x27; AND e.amount&gt;0 AND j.reverses IS NULL &quot;
+    &quot;AND j.id NOT IN (SELECT reverses FROM journal WHERE reverses IS NOT NULL)&quot;)}
+theirs = {r[&quot;ref&quot;]: r[&quot;net&quot;] for r in psp_report}
+for ref in sorted(ours.keys() | theirs.keys()):
+    a, b = ours.get(ref), theirs.get(ref)
+    status = &quot;matched&quot; if a == b else (&quot;missing_in_psp&quot; if b is None else &quot;missing_in_ledger&quot; if a is None else &quot;amount_mismatch&quot;)
+    print(f&quot;{ref}: ledger={a} psp={b} -&gt; {status}&quot;)</code></pre>
+<p>Output (verified):</p>
+<pre><code>(1, 'posted')
+(1, 'replayed')
+sum of all entries (must be 0): 0
+{'bank': 98200, 'psp_receivable': 0, 'merchant_payable': -98000, 'fee_revenue': -2000, 'psp_fee_expense': 1800}
+pay_ABC: ledger=98200 psp=98200 -> matched
+pay_XYZ: ledger=None psp=5000 -> missing_in_ledger</code></pre>
+<p>Notice that the refunded order 43 nets to zero and drops out of reconciliation, and that the merchant payable (−98,000) is a credit balance: money we owe.</p>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Answer out loud first. Levels: junior, mid, senior, staff.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Use a float or DECIMAL in JavaScript."</strong> JS numbers are floats. Use integer minor units (BigInt beyond 2^53) or a decimal library.</li>
+<li><strong>"Retry on timeout."</strong> Only with the same idempotency key, and only for operations the PSP dedupes. Otherwise resolve via status query.</li>
+<li><strong>"Delete the failed transaction."</strong> Ledgers are append-only. Reverse it.</li>
+<li><strong>"Use Kafka exactly-once and we're done."</strong> Kafka transactions cover Kafka-to-Kafka; your DB, the PSP and the bank are outside it.</li>
+<li><strong>"Authorization means we got paid."</strong> It's a hold. Money arrives at settlement, and can leave again by chargeback.</li>
+<li><strong>"Distributed transactions (2PC) across the PSP."</strong> You can't 2PC an external API. Use sagas with compensations and reconciliation.</li>
+<li><strong>"NoSQL scales better, so put the ledger there."</strong> Interviewers want to hear you choose strong consistency for money and explain how you'd scale it.</li>
+<li><strong>"Balance check then debit" as two statements.</strong> Race condition: two withdrawals both pass the check. Lock or compare-and-swap in one transaction.</li>
+<li><strong>Forgetting currency exponents</strong>: ¥100 is 100 minor units, ₹100 is 10,000.</li>
+<li><strong>Ignoring the unknown state.</strong> Every network call has three outcomes: success, failure, unknown.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+<h3>Hands-on exercises</h3>
+<ol>
+<li><strong>Wallet with overdraft protection.</strong> Extend the code with a <code>customer_wallet</code> liability account and a <code>withdraw()</code> that refuses if the balance would go below zero. Run two threads withdrawing concurrently against a file-backed SQLite DB and prove no overdraft happens.</li>
+<li><strong>Partial refund and fee handling.</strong> Refund ₹300 of the ₹1,000 order. Decide who absorbs the PSP fee (most PSPs don't return it) and write the journal. Check the sum stays zero.</li>
+<li><strong>Design review.</strong> Write a one-page design for a UPI collect flow at 5,000 TPS: API, states including deemed/pending, idempotency at each hop, outbox, daily reconciliation against NPCI and bank files, and the alerts you'd set (match rate, oldest open break, pending older than T).</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Brandur Leach, <a href="https://stripe.com/blog/idempotency">Designing robust and predictable APIs with idempotency</a> (Stripe)</li>
+<li>Airbnb Engineering, <a href="https://medium.com/airbnb-engineering/avoiding-double-payments-in-a-distributed-payments-system-2981f6b070bb">Avoiding double payments in a distributed payments system</a></li>
+<li>Modern Treasury, <a href="https://www.moderntreasury.com/journal/accounting-for-developers-part-i">Accounting for developers</a> (series)</li>
+<li>Square Engineering, <a href="https://developer.squareup.com/blog/books-an-immutable-double-entry-accounting-database-service/">Books: an immutable double-entry accounting database service</a></li>
+<li>Martin Kleppmann, <em>Designing Data-Intensive Applications</em>, chapters 7 (transactions) and 9 (consistency)</li>
+<li><a href="https://docs.tigerbeetle.com/">TigerBeetle docs</a>: a database built only for double-entry transfers</li>
+<li>Chris Richardson, <a href="https://microservices.io/patterns/data/transactional-outbox.html">Transactional outbox</a> and <a href="https://microservices.io/patterns/data/saga.html">Saga</a> patterns</li>
+<li>NPCI, <a href="https://www.npci.org.in/what-we-do/upi/product-overview">UPI product overview</a></li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const fmt=p=>"₹"+(p/100).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+function journal(){
+  const amt=Math.round((+$("amt").value||0)*100), fee=Math.round(amt*(+$("fee").value||0)/100), psp=Math.round(amt*(+$("psp").value||0)/100);
+  const legs=[["PSP receivable","Asset",amt-psp],["PSP fee expense","Expense",psp],["Merchant payable","Liability",-(amt-fee)],["Platform fee revenue","Revenue",-fee]];
+  const tb=$("jt").tBodies[0];
+  let dr=0,cr=0;
+  tb.innerHTML=legs.map(([a,t,v])=>{if(v>=0)dr+=v;else cr-=v;return '<tr class="flash"><td>'+a+'</td><td>'+t+'</td><td class="n">'+(v>=0?fmt(v):"")+'</td><td class="n cr">'+(v<0?fmt(-v):"")+'</td></tr>'}).join("")+
+   '<tr class="total"><td colspan="2">Total</td><td class="n">'+fmt(dr)+'</td><td class="n cr">'+fmt(cr)+'</td></tr>';
+  const sum=legs.reduce((s,l)=>s+l[2],0);
+  $("jcheck").innerHTML=sum===0?'<span class="pill ok">Balanced: debits − credits = 0 paise</span>':'<span class="pill">Unbalanced by '+sum+' paise</span>';
+}
+["amt","fee","psp"].forEach(i=>$(i).addEventListener("input",journal)); journal();
+
+$("cp").addEventListener("click",()=>{const t=$("src").innerText;navigator.clipboard.writeText(t).then(()=>{$("cp").textContent="Copied"},()=>{const r=document.createRange();r.selectNodeContents($("src"));const s=getSelection();s.removeAllRanges();s.addRange(r);$("cp").textContent="Selected"})});
+
+const G=[
+["Junior","Why can't you store money as a float?","Binary floating point can't represent most decimal fractions exactly (0.1 + 0.2 = 0.30000000000000004). Errors accumulate across millions of operations and reconciliation stops balancing. Store integer minor units (paise) with a currency code, or use an exact decimal type."],
+["Junior","What is double-entry bookkeeping?","Every transaction is recorded as at least two entries, debits and credits, that sum to zero. Money only moves between accounts, so the books always balance and every rupee has a source and a destination."],
+["Junior","What's the difference between authorization and capture?","Authorization asks the issuer to approve and hold funds; no money moves. Capture tells the acquirer to actually collect the authorized amount, which then clears and settles in batches. Uncaptured authorizations expire."],
+["Junior","What is an idempotency key?","A client-generated unique id for one logical operation, sent with every retry. The server stores the result under that key, so a repeated request returns the original result instead of executing again."],
+["Mid","A request to the PSP times out. What do you do?","Treat the outcome as unknown. Persist the payment as UNKNOWN or PENDING, then resolve via the PSP's status API (with backoff), its webhook, or the next reconciliation run. If you retry the create call, reuse the same idempotency key so the PSP dedupes. Never mark it failed and let the user pay again without checking."],
+["Mid","How do you guarantee a wallet balance never goes negative under concurrency?","Do the check and the write atomically: SELECT … FOR UPDATE on the account row, verify, insert entries and update the balance in one transaction; or use an optimistic version column with a conditional UPDATE … WHERE version = ? AND balance + delta >= 0 and retry on zero rows. A DB CHECK constraint on balance is a good final guard."],
+["Mid","How do you process webhooks safely?","Verify the signature and timestamp. Store the event id in a dedupe table inside the same transaction as the effect. Apply only state transitions that are legal from the current state, so duplicates and out-of-order events are no-ops. Return 2xx quickly and process asynchronously if the work is heavy."],
+["Mid","How do you refund?","Create a refund record with its own idempotency key, call the PSP refund API, and post a reversing or adjusting journal (credit PSP receivable or cash, debit merchant payable and possibly fee revenue). Never edit the original journal. Handle partial refunds and decide who absorbs non-refundable fees."],
+["Mid","What is the transactional outbox and why do payments need it?","Writing to the DB and publishing to Kafka are two systems; one can succeed while the other fails. The outbox writes the event into a table in the same DB transaction as the ledger change. A relay (polling or CDC like Debezium) publishes it and marks it sent. Consumers dedupe, giving effectively-once effects."],
+["Senior","Design reconciliation for a marketplace using two PSPs.","Ingest daily settlement files and API reports from each PSP plus bank statements. Normalize into a common schema. Match ledger captures to PSP transactions by PSP reference and amount, and PSP payout batches to bank credits by settlement id or UTR and sum. Classify breaks (missing either side, amount, timing, duplicate), auto-resolve known patterns, queue the rest with ageing SLAs. Track match rate and oldest open break. Post adjustment journals with reason codes; never edit history."],
+["Senior","The platform fee account is a hot row. Fix it.","Every payment updates the same balance row, so lock contention caps throughput. Options: shard the account into N sub-accounts and choose one per journal (balance = sum), skip maintaining a balance for accounts that don't need a real-time check and compute it asynchronously, or batch postings to that account in short windows."],
+["Senior","How would you model chargebacks?","A chargeback arrives days or weeks later as a dispute event. Debit a disputes or chargeback receivable, credit cash or PSP receivable for the withdrawn funds; optionally recover from the merchant by debiting merchant payable. Track evidence submission deadlines in a dispute state machine. If won, reverse it."],
+["Senior","Sync or async payment API for clients?","Async is more honest: return a payment id with PENDING, then push the final state by webhook and allow polling. Many methods (UPI, bank transfer, 3-D Secure redirects) are inherently async. A sync facade can wait briefly for fast methods but must fall back to pending."],
+["Staff","Design a payments platform for 10,000 TPS peak across cards and UPI in India.","API gateway with idempotency; payment orchestration service with a persisted state machine per payment attempt; PSP connectors with smart routing by success rate and failover; ledger on a strongly consistent store, sharded by merchant with hot-account handling; outbox to Kafka for downstream (notifications, risk, analytics); reconciliation pipeline; data residency in India; PCI scope minimized via tokenization. Talk SLOs (success rate, p99 latency), backpressure, PSP circuit breakers, and replay tooling."],
+["Staff","How would you migrate from a single-entry balance table to a double-entry ledger without downtime?","Introduce the ledger and dual-write new transactions to both (via outbox), backfill historical opening balances as journals from a suspense or equity account, run shadow comparisons between old balances and ledger-derived balances until they match for weeks, then switch reads, then writes, keeping the old table read-only for audit. Make every step reversible."],
+["Staff","What would you monitor for a payments system?","Authorization success rate by PSP, method, bank and BIN; latency p50/p99; UNKNOWN or PENDING count and age; webhook lag; reconciliation match rate and oldest open break; ledger invariant check (sum = 0) as a continuous job; duplicate-charge detector; refund and chargeback rates; settlement amounts versus expected."],
+["Staff","When is eventual consistency acceptable in payments?","Read models (dashboards, statements, search), notifications, analytics, loyalty points that can lag. Not acceptable for balance checks that gate money leaving, idempotency records, or the ledger write itself."],
+["Staff","How do you test a payments system?","Property tests on the ledger (any sequence of valid operations keeps sum = 0 and balances non-negative), contract tests against PSP sandboxes, fault injection (timeouts, duplicate and reordered webhooks, crashes between steps), replaying production traffic in shadow, and daily reconciliation as the end-to-end test that never stops."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["How should ₹249.99 be stored?",["249.99 as a float","24999 as an integer with currency INR","\"249.99\" as text only","2.4999e2 as a double"],1,"Integer minor units with the currency."],
+["In a correct journal, the signed amounts of all entries…",["are all positive","sum to zero","sum to the payment amount","equal the account balance"],1,"Debits equal credits."],
+["A PSP call times out. The right next state is…",["FAILED","SUCCESS","UNKNOWN, then resolve by status query or webhook","Delete the attempt"],2,"You don't know whether money moved."],
+["A customer is refunded. You should…",["Delete the original journal","Update the original amounts to zero","Post a new reversing journal","Edit the balance column"],2,"Ledgers are append-only."],
+["Which account type has a normal credit balance?",["Bank","PSP receivable","Merchant payable","Fee expense"],2,"It's a liability: money owed."],
+["Authorization of a card payment means…",["Funds have settled","Funds are held on the card; nothing moved yet","The merchant has been paid","A chargeback is impossible"],1,"Settlement comes later."],
+["The transactional outbox solves…",["Hot accounts","The dual-write problem between DB and broker","Currency conversion","PCI compliance"],1,"Event row commits with the business write."],
+["Two concurrent withdrawals each pass a balance check and overdraw the wallet. Fix?",["Add a cache","Check and write in one transaction with a row lock or compare-and-swap","Retry more","Use eventual consistency"],1,"Make check-then-act atomic."],
+["Reconciliation finds a PSP transaction missing from your ledger. Likely cause?",["Float rounding","Lost webhook or crash before the ledger write","Chargeback","Wrong currency exponent"],1,"Create the journal from the PSP record and fix the gap."],
+["Idempotency key reused with a different request body. Server should…",["Process it as new","Return the old result","Reject it as a conflict","Merge both"],2,"Same key, different request is a client bug."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let s=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)s++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=s+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
