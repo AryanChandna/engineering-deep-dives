@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Search Engines Deep Dive</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: a search results page you can tune; the index is the book's back-of-book index
+   PICTURE: a live BM25 playground at the top with k1 and b sliders re-ranking a small corpus
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer for matched terms and scores; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams and tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · search and retrieval · 4 Dec 2026</div>
+<h1>How search engines work</h1>
+<p class="lede">Inverted indexes, postings compression, BM25, top-k retrieval, Lucene segments, distributed search, learning to rank and hybrid retrieval with embeddings. This is the machinery under Elasticsearch, OpenSearch, Solr and the "R" in every RAG system.</p>
+</header>
+
+<div class="play" aria-label="BM25 playground">
+<div class="ctl">
+<label for="qy">Query<input id="qy" type="text" value="ranking documents index" autocomplete="off"></label>
+<label for="k1">k1 (term-frequency saturation): <span id="k1v" class="mono"></span><input id="k1" type="range" min="0" max="3" step="0.1" value="1.2"></label>
+<label for="bb">b (length normalization): <span id="bv" class="mono"></span><input id="bb" type="range" min="0" max="1" step="0.05" value="0.75"></label>
+</div>
+<ol class="res" id="res"></ol>
+</div>
+<p style="font-size:13px;color:var(--mute);margin-top:0">BM25 over a six-document sample corpus, using the same analyzer and formula as the lesson's Python code. Try k1 = 0 (presence only) or b = 0 (no length penalty).</p>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#index">Inverted index</a><a href="#analysis">Analysis</a><a href="#compress">Compression</a><a href="#score">Scoring</a><a href="#topk">Top-k</a><a href="#lucene">Lucene</a><a href="#dist">Distributed</a><a href="#ltr">Learning to rank</a><a href="#hybrid">Hybrid</a><a href="#eval">Evaluation</a><a href="#trade">Trade-offs</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>A database answers "give me rows where <code>status = 'paid'</code>": exact predicates, every match counts. A search engine answers "which of 100 million documents best match <em>cheap flights to goa</em>?": fuzzy matching, and only the top 10 matter. That change from <strong>filtering</strong> to <strong>ranking</strong> drives the whole design.</p>
+<div class="note"><strong>The mental model is a funnel.</strong> An inverted index finds candidates fast (recall), a cheap scoring function like BM25 orders them, and an expensive model reranks the top few hundred (precision). Each stage trades cost per document for accuracy, so you spend expensive compute only where it changes the answer.</div>
+<figure class="fig">
+<svg viewBox="0 0 760 170" role="img" aria-label="Retrieval funnel from index to rerank">
+<style>.f1{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.f2{fill:var(--or-soft);stroke:var(--or);stroke-width:1.5}.ft{fill:var(--ink);font:600 13px Geist,sans-serif}.fs{fill:var(--mute);font:12px "Geist Mono",monospace}</style>
+<path class="f1" d="M10 20H250L230 150H30Z"/><text class="ft" x="62" y="70">Retrieve</text><text class="fs" x="46" y="92">inverted index</text><text class="fs" x="46" y="110">100M → 10K docs</text><text class="fs" x="46" y="128">~ms, recall</text>
+<path class="f1" d="M260 35H500L480 135H280Z"/><text class="ft" x="318" y="70">Score</text><text class="fs" x="296" y="92">BM25 + filters</text><text class="fs" x="296" y="110">10K → top 500</text><text class="fs" x="296" y="128">WAND skipping</text>
+<path class="f2" d="M510 50H750L730 120H530Z"/><text class="ft" x="560" y="74">Rerank</text><text class="fs" x="546" y="94">LTR / cross-encoder</text><text class="fs" x="546" y="112">500 → top 10</text>
+</svg>
+<figcaption>Each stage sees fewer documents and spends more compute per document.</figcaption>
+</figure>
+
+<h2 id="index">The inverted index</h2>
+<p>Like the index at the back of a book: instead of scanning every page for "replication", you look up the word and get page numbers. A <strong>forward index</strong> maps doc → terms; an <strong>inverted index</strong> maps term → <strong>postings list</strong> of documents containing it.</p>
+<figure class="fig">
+<svg viewBox="0 0 760 220" role="img" aria-label="Term dictionary pointing to postings lists">
+<style>.d{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.p{fill:var(--or-soft);stroke:var(--or);stroke-width:1.2}.dt{fill:var(--ink);font:500 13px "Geist Mono",monospace}.ds{fill:var(--mute);font:11px "Geist Mono",monospace}.ln{stroke:var(--mute);stroke-width:1.3;fill:none}</style>
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>
+<text class="ds" x="20" y="18">term dictionary (FST, sorted)</text><text class="ds" x="250" y="18">postings: docID, tf, [positions]</text>
+<rect class="d" x="20" y="30" width="150" height="36" rx="6"/><text class="dt" x="34" y="53">index   df=2</text>
+<rect class="d" x="20" y="86" width="150" height="36" rx="6"/><text class="dt" x="34" y="109">invert  df=2</text>
+<rect class="d" x="20" y="142" width="150" height="36" rx="6"/><text class="dt" x="34" y="165">rank    df=2</text>
+<path class="ln" d="M170 48H246" marker-end="url(#m)"/><path class="ln" d="M170 104H246" marker-end="url(#m)"/><path class="ln" d="M170 160H246" marker-end="url(#m)"/>
+<rect class="p" x="250" y="30" width="150" height="36" rx="6"/><text class="dt" x="262" y="53">d1 · tf1 · [2]</text>
+<rect class="p" x="410" y="30" width="150" height="36" rx="6"/><text class="dt" x="422" y="53">d4 · tf1 · [6]</text>
+<rect class="p" x="250" y="86" width="150" height="36" rx="6"/><text class="dt" x="262" y="109">d1 · tf1 · [1]</text>
+<rect class="p" x="410" y="86" width="150" height="36" rx="6"/><text class="dt" x="422" y="109">d4 · tf1 · [5]</text>
+<rect class="p" x="250" y="142" width="150" height="36" rx="6"/><text class="dt" x="262" y="165">d2 · tf1 · [1]</text>
+<rect class="p" x="410" y="142" width="150" height="36" rx="6"/><text class="dt" x="422" y="165">d5 · tf1 · [0]</text>
+<text class="ds" x="580" y="53">sorted by docID</text><text class="ds" x="580" y="109">→ delta-encode</text><text class="ds" x="580" y="165">→ skip pointers</text>
+</svg>
+<figcaption>Postings are sorted by document id so lists can be intersected by merging, compressed as gaps, and skipped through in blocks. Positions enable phrase queries.</figcaption>
+</figure>
+<ul>
+<li><strong>Term dictionary</strong>: sorted terms with document frequency (df) and a pointer to postings. Lucene stores it as an FST (finite-state transducer), which shares prefixes and suffixes and fits in memory; it also enables prefix and fuzzy lookups.</li>
+<li><strong>Postings</strong>: doc ids (sorted), term frequency, optionally positions and offsets (for phrase queries and highlighting).</li>
+<li><strong>Boolean queries</strong> are list operations. AND = intersection (merge two sorted lists in O(m+n), or gallop/skip through the longer list when sizes differ). OR = union. NOT = difference.</li>
+<li><strong>Phrase query</strong> "inverted index": intersect the lists, then check that a position of "index" equals a position of "inverted" + 1.</li>
+<li><strong>Order AND terms by df</strong>: start with the rarest term so intermediate results stay small.</li>
+</ul>
+
+<h2 id="analysis">Text analysis: where relevance is won or lost</h2>
+<p>The same analyzer must run at index time and query time, or "Running" in a query won't match "run" in a document.</p>
+<div class="tbl"><table>
+<thead><tr><th>Step</th><th>Example</th><th>Watch out for</th></tr></thead>
+<tbody>
+<tr><td>Character filters</td><td>strip HTML, normalize Unicode (NFKC)</td><td>"café" vs "cafe"</td></tr>
+<tr><td>Tokenizer</td><td>"e-mail it to Bob's team" → e, mail, it, to, bob's, team</td><td>CJK has no spaces: use dictionary or n-gram tokenizers</td></tr>
+<tr><td>Lowercase</td><td>Kafka → kafka</td><td>Case-sensitive codes, part numbers</td></tr>
+<tr><td>Stop words</td><td>drop "the", "of"</td><td>"to be or not to be", "The Who": modern BM25 often keeps them since IDF already down-weights them</td></tr>
+<tr><td>Stemming / lemmatizing</td><td>ranking → rank (Porter, Snowball)</td><td>Over-stemming: "university" and "universe" collide</td></tr>
+<tr><td>Synonyms</td><td>tv ↔ television</td><td>Multi-word synonyms break positions; apply at query time when possible</td></tr>
+<tr><td>N-grams / edge n-grams</td><td>"sea", "sear", "searc" for autocomplete</td><td>Index size grows several times</td></tr>
+</tbody></table></div>
+<p><strong>Typos</strong>: fuzzy queries use Levenshtein automata intersected with the term FST to find terms within edit distance 1–2 without scanning the dictionary. <strong>Autocomplete</strong> usually uses a separate completion structure (prefix FST or edge n-grams), not the main index.</p>
+
+<h2 id="compress">Postings compression</h2>
+<p>Postings for common terms hold millions of ids. Because they're sorted, store <strong>gaps</strong> (deltas) instead of raw ids; gaps are small numbers that compress well.</p>
+<ul>
+<li><strong>Variable-byte (VByte)</strong>: 7 data bits per byte, high bit = "more bytes follow". Simple and fast to decode.</li>
+<li><strong>Frame of reference / PForDelta</strong>: pack a block of 128 gaps using the bit width of the largest (with exceptions for outliers). Lucene encodes postings in blocks of 128 with SIMD-friendly bit packing.</li>
+<li><strong>Roaring bitmaps</strong> for dense sets and filter caches: chunks of 2<sup>16</sup> ids stored as arrays, bitmaps or runs, whichever is smallest.</li>
+<li><strong>Skip data</strong> every block lets intersection jump ahead without decoding everything.</li>
+</ul>
+<p>In the lesson code, 7 doc ids become 10 bytes instead of 28 as raw 32-bit integers. On real corpora, postings commonly shrink to a small fraction of their raw size, and smaller postings mean more of the index fits in the OS page cache, which is the real performance win.</p>
+
+<h2 id="score">Scoring: from TF-IDF to BM25</h2>
+<p>Three intuitions: a term that appears <strong>more often</strong> in a document is more relevant (tf), but with diminishing returns; a <strong>rare</strong> term is more informative than a common one (idf); a match in a <strong>short</strong> document means more than the same match in a long one (length normalization).</p>
+<p class="math">score(D,Q) = Σ<sub>t∈Q</sub> IDF(t) · tf·(k1+1) / ( tf + k1·(1 − b + b·|D|/avgdl) )</p>
+<p class="math">IDF(t) = ln( 1 + (N − n<sub>t</sub> + 0.5) / (n<sub>t</sub> + 0.5) )</p>
+<ul>
+<li><strong>k1</strong> (default 1.2 in Lucene and Elasticsearch) controls saturation: with k1 = 0, a term either matches or not; as k1 grows, scoring approaches raw tf. The tf contribution can never exceed k1 + 1.</li>
+<li><strong>b</strong> (default 0.75) controls length normalization: b = 0 ignores length, b = 1 fully normalizes by |D|/avgdl.</li>
+<li>The "1 +" inside the log is Lucene's variant that keeps IDF positive even for terms in more than half the documents (classic BM25 could go negative).</li>
+<li>Elasticsearch switched its default similarity from TF-IDF to BM25 in version 5.0 (2016).</li>
+</ul>
+<figure class="fig">
+<svg id="sat" viewBox="0 0 620 240" role="img" aria-label="BM25 term-frequency saturation curves compared with linear TF"></svg>
+<figcaption>Contribution of term frequency (document at average length) for several k1 values against raw linear tf. BM25 saturates: the tenth occurrence adds far less than the first.</figcaption>
+</figure>
+<h3>Beyond one field</h3>
+<p>Real documents have fields (title, body, tags). Matching in the title usually matters more. Options: per-field boosts, <strong>BM25F</strong> (combine field term frequencies with weights before saturation, so a term isn't double-rewarded), and <code>multi_match</code> with "best_fields" vs "cross_fields" in Elasticsearch. Business signals (popularity, recency, price) are mixed in with function scores or, better, learned by a ranking model.</p>
+
+<h2 id="topk">Top-k retrieval without scoring everything</h2>
+<p>A query "the best laptop" has a term matching tens of millions of documents. You need the top 10, not a full sort.</p>
+<ul>
+<li><strong>Heap of size k</strong>: O(n log k) instead of O(n log n).</li>
+<li><strong>Term-at-a-time vs document-at-a-time</strong>: TAAT accumulates scores per term (simple, needs a large accumulator array); DAAT walks all postings in parallel by doc id and finishes each document's score at once (lower memory, enables skipping).</li>
+<li><strong>WAND</strong> (weak AND): each term has an upper-bound score. If the sum of the upper bounds of terms that could still match a document can't beat the current k-th best score, skip ahead. <strong>Block-Max WAND</strong> stores the max score per postings block for tighter bounds; Lucene 8 (2019) adopted it, giving large speedups for top-k queries when exact total hit counts aren't needed. That's why Elasticsearch reports "10,000+ hits" by default instead of an exact count.</li>
+<li><strong>Early termination with index sorting</strong>: if the index is sorted by a field (e.g. date) and you sort by it, stop after k hits.</li>
+</ul>
+
+<h2 id="lucene">Lucene internals: segments, refresh, merges</h2>
+<ul>
+<li>An index is a set of <strong>immutable segments</strong>, each a mini inverted index. Immutability means no locks for readers, great caching, and simple compression.</li>
+<li><strong>Writes</strong> go to an in-memory buffer plus a transaction log (translog in Elasticsearch). A <strong>refresh</strong> (default every 1 second in Elasticsearch, only on indices that were searched recently) writes the buffer as a new searchable segment: that's why search is <strong>near-real-time</strong>, not real-time.</li>
+<li>A <strong>flush/commit</strong> fsyncs segments to disk and trims the translog.</li>
+<li><strong>Deletes</strong> are tombstones in a live-docs bitset; an <strong>update</strong> is delete + add. Deleted docs still cost space and CPU until a merge.</li>
+<li><strong>Merges</strong> combine small segments into larger ones in the background (tiered merge policy), purging deleted docs. Merge I/O competes with indexing and search.</li>
+<li><strong>Doc values</strong>: a column-oriented on-disk structure per field, used for sorting, aggregations and scripting, because the inverted index answers "which docs have term X" but not "what's the value of field Y for doc 42".</li>
+</ul>
+
+<h2 id="dist">Distributed search</h2>
+<div class="tbl"><table>
+<thead><tr><th>Strategy</th><th>How</th><th>Pros</th><th>Cons</th></tr></thead>
+<tbody>
+<tr><td>Document-partitioned (standard)</td><td>Each shard holds a subset of documents with a full local index</td><td>Indexing is local; shards independent; easy to add replicas</td><td>Every query fans out to all shards</td></tr>
+<tr><td>Term-partitioned</td><td>Each shard holds the full postings for a subset of terms</td><td>A query touches only shards for its terms</td><td>Hot terms create hot shards; multi-term queries ship big postings across the network</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>Query then fetch</strong>: the coordinator scatters the query, each shard returns its top k ids and scores, the coordinator merges, then fetches the full documents only for the final winners.</li>
+<li><strong>Tail latency</strong>: a query is as slow as its slowest shard. With 50 shards, a 1-in-100 slow shard makes about 40% of queries slow. Mitigate with replicas, adaptive replica selection, hedged requests and timeouts with partial results.</li>
+<li><strong>IDF skew</strong>: each shard computes IDF from its own documents. With few documents per shard, scores across shards differ; Elasticsearch's <code>dfs_query_then_fetch</code> gathers global stats first at extra cost.</li>
+<li><strong>Deep pagination</strong>: page 1,000 with size 10 makes every shard return its top 10,010, so <code>from + size</code> is capped (10,000 by default). Use <code>search_after</code> with a sort cursor or point-in-time instead.</li>
+<li><strong>Shard sizing</strong>: Elastic's guidance is shards of roughly 10–50 GB. Too many small shards waste heap and coordination; too few huge ones slow recovery and rebalancing.</li>
+</ul>
+
+<h2 id="ltr">Learning to rank</h2>
+<p>BM25 knows nothing about clicks, freshness, quality or the user. Learning to rank (LTR) trains a model to order the top few hundred candidates using many features.</p>
+<ul>
+<li><strong>Features</strong>: BM25 per field, phrase proximity, query-document embedding similarity, document quality (popularity, CTR, ratings, freshness), user or context features.</li>
+<li><strong>Pointwise</strong>: predict a relevance grade per document (regression or classification). Simple, but ignores that only order matters.</li>
+<li><strong>Pairwise</strong>: learn which of two documents should rank higher (RankNet, RankSVM).</li>
+<li><strong>Listwise</strong>: optimize a ranking metric over the whole list. <strong>LambdaMART</strong>, gradient-boosted trees with gradients weighted by how much swapping two documents would change nDCG, has been the workhorse in production search for over a decade.</li>
+<li><strong>Labels</strong> come from human judgments (graded 0–4) or clicks. Clicks are <strong>biased</strong>: users click higher positions regardless of relevance (position bias), and they only see what you showed them. Counterfactual or unbiased LTR corrects with propensity weighting estimated from randomized experiments.</li>
+<li><strong>Neural rerankers</strong>: a cross-encoder (query and document together through a transformer) is the most accurate scorer but costs a forward pass per pair, so it's applied to the top 50–200 only.</li>
+</ul>
+
+<h2 id="hybrid">Hybrid retrieval: lexical plus dense</h2>
+<p>Dense retrieval embeds queries and documents into vectors and finds nearest neighbours (HNSW, IVF). It captures meaning ("car" ↔ "automobile") but misses exact tokens: error codes, SKUs, names, rare jargon. BM25 is the opposite. Production RAG and search systems increasingly run both.</p>
+<ul>
+<li><strong>Reciprocal Rank Fusion</strong>: score(d) = Σ over result lists of 1 / (k + rank<sub>i</sub>(d)), usually k = 60. Uses ranks only, so you don't need to calibrate BM25 scores against cosine similarities.</li>
+<li><strong>Learned sparse retrieval</strong> (SPLADE) puts learned term weights into an inverted index: lexical efficiency with some semantic expansion.</li>
+<li>Typical pipeline: BM25 top 100 + vector top 100 → RRF → cross-encoder rerank top 50 → top 5–10 to the user or the LLM.</li>
+</ul>
+
+<h2 id="eval">Measuring relevance</h2>
+<div class="tbl"><table>
+<thead><tr><th>Metric</th><th>Definition</th><th>Use when</th></tr></thead>
+<tbody>
+<tr><td>Precision@k</td><td>Fraction of top k that are relevant</td><td>Users only look at the first page</td></tr>
+<tr><td>Recall@k</td><td>Fraction of all relevant docs found in the top k</td><td>Retrieval stage, RAG candidate sets, legal discovery</td></tr>
+<tr><td>MRR</td><td>Mean of 1 / rank of the first relevant result</td><td>One right answer (navigational queries, QA)</td></tr>
+<tr><td>nDCG@k</td><td>Graded gains discounted by log2(rank + 1), normalized by the ideal ordering</td><td>Graded relevance; the standard offline ranking metric</td></tr>
+</tbody></table></div>
+<p>Offline metrics need a judged query set. Online, A/B test or <strong>interleave</strong> two rankers (merge their results and see which side gets clicks), which detects differences with far less traffic than A/B tests. Track zero-result rate, reformulation rate and click-through as health signals.</p>
+
+<h2 id="trade">Trade-offs and failure modes</h2>
+<div class="tbl"><table>
+<thead><tr><th>Tension</th><th>What you give up</th><th>Usual call</th></tr></thead>
+<tbody>
+<tr><td>Freshness vs indexing throughput</td><td>Frequent refresh creates tiny segments and merge pressure</td><td>1s refresh for user-facing; 30s or disabled during bulk loads</td></tr>
+<tr><td>Recall vs precision</td><td>Aggressive stemming and synonyms add noise</td><td>Broad recall in retrieval, precision in reranking</td></tr>
+<tr><td>Exact hit counts vs speed</td><td>Counting every match disables WAND skipping</td><td>Show "10,000+" and keep top-k fast</td></tr>
+<tr><td>Many shards vs few</td><td>Fan-out cost and tail latency vs recovery time</td><td>Size by data volume (10–50 GB per shard), not by node count</td></tr>
+<tr><td>Search engine as primary store</td><td>No transactions; near-real-time visibility</td><td>Keep the source of truth in a database and stream changes (CDC) into the index</td></tr>
+</tbody></table></div>
+<h3>Classic production failures</h3>
+<ul>
+<li><strong>Analyzer mismatch</strong> after changing mappings without reindexing: queries stop matching old documents.</li>
+<li><strong>Mapping explosion</strong>: indexing arbitrary JSON keys as fields until cluster state and heap blow up.</li>
+<li><strong>Deep pagination</strong> by crawlers or exports overloading every shard.</li>
+<li><strong>Leading wildcards</strong> (<code>*phone</code>) scanning the whole term dictionary.</li>
+<li><strong>Heavy aggregations</strong> on high-cardinality fields exhausting memory.</li>
+<li><strong>Index/DB drift</strong>: missed update events leave stale documents searchable; fix with an outbox or CDC plus periodic reconciliation reindexing.</li>
+</ul>
+
+<h2 id="code">Runnable code: a tiny search engine</h2>
+<p>Pure Python standard library. It analyzes text, builds a positional inverted index, ranks with BM25 using a heap for top-k, answers phrase queries, compresses postings with delta plus variable-byte coding, and computes nDCG.</p>
+<button class="copy" id="cp" type="button">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;A tiny search engine: analysis, positional inverted index, varint delta
+compression, BM25 with top-k via a heap, phrase queries, and nDCG. Stdlib only.&quot;&quot;&quot;
+import math, re, heapq
+from collections import defaultdict, Counter
+
+STOP = {&quot;the&quot;, &quot;a&quot;, &quot;an&quot;, &quot;of&quot;, &quot;and&quot;, &quot;to&quot;, &quot;in&quot;, &quot;is&quot;, &quot;for&quot;, &quot;on&quot;, &quot;with&quot;}
+
+def analyze(text):
+    &quot;&quot;&quot;lowercase -&gt; tokenize -&gt; drop stopwords -&gt; crude suffix stemming&quot;&quot;&quot;
+    out = []
+    for t in re.findall(r&quot;[a-z0-9]+&quot;, text.lower()):
+        if t in STOP: continue
+        for suf in (&quot;ing&quot;, &quot;es&quot;, &quot;s&quot;):
+            if t.endswith(suf) and len(t) &gt; len(suf) + 2:
+                t = t[: -len(suf)]; break
+        out.append(t)
+    return out
+
+class Index:
+    def __init__(self):
+        self.postings = defaultdict(list)   # term -&gt; [(doc_id, [positions])], doc_ids ascending
+        self.doc_len, self.docs = [], []
+
+    def add(self, text):
+        doc_id = len(self.docs); self.docs.append(text)
+        toks = analyze(text); self.doc_len.append(len(toks))
+        pos = defaultdict(list)
+        for i, t in enumerate(toks): pos[t].append(i)
+        for t, p in pos.items(): self.postings[t].append((doc_id, p))
+
+    # --- BM25 (Lucene-style IDF, never negative) ---
+    def bm25(self, query, k=3, k1=1.2, b=0.75):
+        N = len(self.docs); avgdl = sum(self.doc_len) / N
+        scores = Counter()
+        for term in set(analyze(query)):
+            plist = self.postings.get(term, [])
+            if not plist: continue
+            idf = math.log(1 + (N - len(plist) + 0.5) / (len(plist) + 0.5))
+            for d, positions in plist:
+                tf = len(positions)
+                norm = tf + k1 * (1 - b + b * self.doc_len[d] / avgdl)
+                scores[d] += idf * tf * (k1 + 1) / norm
+        return heapq.nlargest(k, scores.items(), key=lambda x: x[1])   # O(n log k), not a full sort
+
+    # --- phrase query: intersect postings, then check consecutive positions ---
+    def phrase(self, text):
+        terms = analyze(text)
+        lists = [dict(self.postings.get(t, [])) for t in terms]
+        if not lists or not all(lists): return []
+        common = set(lists[0]).intersection(*lists[1:])
+        hits = []
+        for d in sorted(common):
+            starts = set(lists[0][d])
+            for i in range(1, len(terms)):
+                starts &amp;= {p - i for p in lists[i][d]}
+            if starts: hits.append(d)
+        return hits
+
+# --- postings compression: delta-encode doc ids, then variable-byte encode ---
+def vbyte(nums):
+    out = bytearray()
+    for n in nums:
+        while n &gt;= 128: out.append((n &amp; 127) | 128); n &gt;&gt;= 7
+        out.append(n)
+    return bytes(out)
+
+def unvbyte(data):
+    nums, n, shift = [], 0, 0
+    for byte in data:
+        n |= (byte &amp; 127) &lt;&lt; shift
+        if byte &amp; 128: shift += 7
+        else: nums.append(n); n, shift = 0, 0
+    return nums
+
+def ndcg(ranked, rel, k):
+    dcg = sum((2 ** rel.get(d, 0) - 1) / math.log2(i + 2) for i, d in enumerate(ranked[:k]))
+    ideal = sorted(rel.values(), reverse=True)[:k]
+    idcg = sum((2 ** r - 1) / math.log2(i + 2) for i, r in enumerate(ideal))
+    return dcg / idcg if idcg else 0.0
+
+if __name__ == &quot;__main__&quot;:
+    idx = Index()
+    for text in [
+        &quot;Kafka stores messages in partitioned logs&quot;,
+        &quot;The inverted index maps each term to a postings list&quot;,
+        &quot;BM25 ranks documents using term frequency and inverse document frequency&quot;,
+        &quot;Postings lists are compressed with delta encoding and variable byte codes&quot;,
+        &quot;Elasticsearch builds on Lucene segments and an inverted index&quot;,
+        &quot;Ranking documents with learning to rank uses click data&quot;,
+    ]:
+        idx.add(text)
+    print(&quot;analyze:&quot;, analyze(&quot;Ranking the Postings lists&quot;))
+    for q in [&quot;inverted index&quot;, &quot;ranking documents&quot;]:
+        print(f&quot;BM25 {q!r}:&quot;, [(d, round(s, 3)) for d, s in idx.bm25(q)])
+    print(&quot;phrase &#x27;inverted index&#x27;:&quot;, idx.phrase(&quot;inverted index&quot;))
+    print(&quot;phrase &#x27;index inverted&#x27;:&quot;, idx.phrase(&quot;index inverted&quot;))
+
+    ids = [3, 7, 21, 150, 151, 100000, 100003]
+    gaps = [ids[0]] + [b - a for a, b in zip(ids, ids[1:])]
+    enc = vbyte(gaps)
+    dec = unvbyte(enc); restored = [sum(dec[: i + 1]) for i in range(len(dec))]
+    print(f&quot;doc ids {ids} -&gt; gaps {gaps} -&gt; {len(enc)} bytes (vs {4 * len(ids)} as int32); roundtrip ok: {restored == ids}&quot;)
+
+    ranked = [d for d, _ in idx.bm25(&quot;ranking documents&quot;, k=5)]
+    print(&quot;nDCG@3:&quot;, round(ndcg(ranked, {5: 3, 2: 2}, 3), 3))</code></pre>
+<p>Output (verified):</p>
+<pre><code>analyze: ['rank', 'posting', 'list']
+BM25 'inverted index': [(4, 2.206), (1, 2.079)]
+BM25 'ranking documents': [(5, 2.465), (2, 2.253)]
+phrase 'inverted index': [1, 4]
+phrase 'index inverted': []
+doc ids [3, 7, 21, 150, 151, 100000, 100003] -> gaps [3, 4, 14, 129, 1, 99849, 3] -> 10 bytes (vs 28 as int32); roundtrip ok: True
+nDCG@3: 1.0</code></pre>
+<p>Doc 4 beats doc 1 for "inverted index" even though both contain both terms once: doc 4 is slightly shorter after analysis, so b = 0.75 rewards it. Change b to 0 in the playground above and watch the tie appear.</p>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Answer out loud first. Levels: junior, mid, senior, staff.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Search is just LIKE '%term%'."</strong> That's a full scan with no ranking; an inverted index makes lookup proportional to matches, not corpus size.</li>
+<li><strong>"BM25 is TF-IDF with a different name."</strong> BM25 adds tf saturation and tunable length normalization; that's why it beats classic TF-IDF.</li>
+<li><strong>"Elasticsearch is real-time."</strong> It's near-real-time: documents become searchable after a refresh (default 1 s).</li>
+<li><strong>"Updates modify the document in place."</strong> Segments are immutable: an update is a delete marker plus a new document.</li>
+<li><strong>"More shards = faster."</strong> More shards add fan-out overhead and tail latency; size shards by data volume.</li>
+<li><strong>"Vector search replaces keyword search."</strong> Dense retrieval misses exact identifiers and rare terms; hybrid usually wins.</li>
+<li><strong>"Use the search engine as the primary database."</strong> No multi-document transactions, and visibility lags; keep a source of truth.</li>
+<li><strong>"Clicks are ground truth."</strong> They're biased by position and by what was shown.</li>
+<li><strong>"Accuracy is the metric."</strong> Ranking needs rank-aware metrics like nDCG or MRR.</li>
+<li><strong>"Stop words must always be removed."</strong> IDF already down-weights them, and removing them breaks phrase queries like "to be or not to be".</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+<h3>Hands-on exercises</h3>
+<ol>
+<li><strong>Add skip-based intersection.</strong> Implement AND for two sorted postings lists using galloping (exponential) search on the longer list. Benchmark against a linear merge when one list has 100 entries and the other 1,000,000.</li>
+<li><strong>Implement WAND.</strong> Precompute each term's maximum BM25 contribution, then do document-at-a-time traversal that skips documents whose upper bound can't beat the current k-th score. Count how many documents you fully scored versus brute force on a 100,000-document synthetic corpus.</li>
+<li><strong>Hybrid retrieval for RAG.</strong> Take 1,000 paragraphs from any docs site, build BM25 (this code) and a vector index (any embedding model), fuse with RRF (k = 60), and measure recall@10 on 30 hand-written questions for BM25 only, vector only and hybrid.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Manning, Raghavan and Schütze, <a href="https://nlp.stanford.edu/IR-book/">Introduction to Information Retrieval</a> (free online), chapters 1–7</li>
+<li>Robertson and Zaragoza, <a href="https://www.staff.city.ac.uk/~sbrp622/papers/foundations_bm25_review.pdf">The Probabilistic Relevance Framework: BM25 and Beyond</a> (2009)</li>
+<li>Ding and Suel, Faster Top-k Document Retrieval Using Block-Max Indexes (SIGIR 2011)</li>
+<li>Burges, <a href="https://www.microsoft.com/en-us/research/publication/from-ranknet-to-lambdarank-to-lambdamart-an-overview/">From RankNet to LambdaRank to LambdaMART: An Overview</a> (2010)</li>
+<li>Cormack, Clarke and Büttcher, Reciprocal Rank Fusion outperforms Condorcet and individual rank learning methods (SIGIR 2009)</li>
+<li>Lemire et al., <a href="https://arxiv.org/abs/1603.06549">Consistently faster and smaller compressed bitmaps with Roaring</a> (2016)</li>
+<li><a href="https://www.elastic.co/guide/en/elasticsearch/reference/current/index.html">Elasticsearch reference</a>: near real-time search, similarity, search_after, size your shards</li>
+<li>Formal et al., <a href="https://arxiv.org/abs/2107.05720">SPLADE: Sparse Lexical and Expansion Model</a> (2021)</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const STOP=new Set(["the","a","an","of","and","to","in","is","for","on","with"]);
+function analyze(t){const out=[];for(let w of (t.toLowerCase().match(/[a-z0-9]+/g)||[])){if(STOP.has(w))continue;for(const s of ["ing","es","s"]){if(w.endsWith(s)&&w.length>s.length+2){w=w.slice(0,-s.length);break}}out.push(w)}return out}
+const DOCS=["Kafka stores messages in partitioned logs","The inverted index maps each term to a postings list","BM25 ranks documents using term frequency and inverse document frequency","Postings lists are compressed with delta encoding and variable byte codes","Elasticsearch builds on Lucene segments and an inverted index","Ranking documents with learning to rank uses click data"];
+const toks=DOCS.map(analyze), N=DOCS.length, avg=toks.reduce((s,t)=>s+t.length,0)/N;
+const df={};toks.forEach(t=>new Set(t).forEach(w=>df[w]=(df[w]||0)+1));
+const esc=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function hl(text,terms){return text.split(/(\s+)/).map(w=>{const a=analyze(w);return a.length&&terms.has(a[0])?"<mark>"+esc(w)+"</mark>":esc(w)}).join("")}
+function run(){
+  const k1=+$("k1").value,b=+$("bb").value;$("k1v").textContent=k1.toFixed(1);$("bv").textContent=b.toFixed(2);
+  const q=new Set(analyze($("qy").value));
+  const sc=toks.map((t,d)=>{let s=0;q.forEach(w=>{const tf=t.filter(x=>x===w).length;if(!tf)return;const idf=Math.log(1+(N-df[w]+0.5)/(df[w]+0.5));s+=idf*tf*(k1+1)/(tf+k1*(1-b+b*t.length/avg))});return [d,s]}).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+  const mx=sc.length?sc[0][1]:1;
+  $("res").innerHTML=sc.length?sc.map(([d,s],i)=>'<li><span class="rk">'+(i+1)+'.</span><span>'+hl(DOCS[d],q)+' <span class="mono" style="color:var(--mute);font-size:12px">d'+d+'</span><div class="bar" style="width:'+(s/mx*100).toFixed(1)+'%"></div></span><span class="sc">'+s.toFixed(3)+'</span></li>').join(""):'<li><span></span><span class="none">No document contains these terms after analysis.</span><span></span></li>';
+}
+["qy","k1","bb"].forEach(i=>$(i).addEventListener("input",run));run();
+
+// saturation chart
+(function(){const s=$("sat"),W=620,H=240,L=50,R=20,T=20,B=40,xm=10,ym=10;
+ const x=v=>L+v/xm*(W-L-R),y=v=>H-B-v/ym*(H-T-B);
+ let g='<style>.ax{stroke:var(--mute);stroke-width:1}.gd{stroke:var(--rule);stroke-width:1}.tk{fill:var(--mute);font:11px "Geist Mono",monospace}.lb{font:12px Geist,sans-serif}</style>';
+ for(let v=0;v<=10;v+=2){g+='<line class="gd" x1="'+x(0)+'" x2="'+x(10)+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text class="tk" x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text><text class="tk" x="'+x(v)+'" y="'+(H-B+16)+'" text-anchor="middle">'+v+'</text>'}
+ g+='<line class="ax" x1="'+L+'" x2="'+L+'" y1="'+T+'" y2="'+(H-B)+'"/><line class="ax" x1="'+L+'" x2="'+(W-R)+'" y1="'+(H-B)+'" y2="'+(H-B)+'"/><text class="tk" x="'+((L+W-R)/2)+'" y="'+(H-6)+'" text-anchor="middle">term frequency in document</text>';
+ g+='<line x1="'+x(0)+'" y1="'+y(0)+'" x2="'+x(10)+'" y2="'+y(10)+'" stroke="var(--mute)" stroke-dasharray="5 4" stroke-width="1.5"/><text class="lb" fill="var(--mute)" x="'+(x(7.2)+6)+'" y="'+y(7.6)+'">linear tf</text>';
+ [[0.5,"var(--ink)"],[1.2,"var(--or)"],[3,"var(--ink)"]].forEach(([k,c],i)=>{let d="";for(let t=0;t<=10;t+=0.1){const v=t*(k+1)/(t+k);d+=(d?"L":"M")+x(t).toFixed(1)+" "+y(v).toFixed(1)}const end=10*(k+1)/(10+k);
+  g+='<path d="'+d+'" fill="none" stroke="'+c+'" stroke-width="'+(k===1.2?2.5:1.5)+'"'+(i===0?' stroke-dasharray="2 3"':'')+'/><text class="lb" fill="'+c+'" x="'+(x(10)-4)+'" y="'+(y(end)-6)+'" text-anchor="end">k1 = '+k+(k===1.2?" (default)":"")+'</text>'});
+ s.innerHTML=g})();
+
+$("cp").addEventListener("click",()=>{const t=$("src").innerText;navigator.clipboard.writeText(t).then(()=>{$("cp").textContent="Copied"},()=>{const r=document.createRange();r.selectNodeContents($("src"));const sl=getSelection();sl.removeAllRanges();sl.addRange(r);$("cp").textContent="Selected"})});
+
+const G=[
+["Junior","What is an inverted index and why is it fast?","A map from each term to the sorted list of documents containing it (its postings). A query looks up its terms and works only with their postings, so cost scales with the number of matches rather than the size of the corpus."],
+["Junior","How do you answer an AND query of two terms?","Fetch both sorted postings lists and intersect them with a linear merge, O(m + n). If one list is much shorter, iterate it and skip or gallop through the longer one. Start from the rarest term."],
+["Junior","Why must the same analyzer run at index and query time?","Terms are matched exactly after analysis. If documents are lowercased and stemmed but queries aren't, 'Running' never matches the indexed 'run'."],
+["Junior","What do k1 and b do in BM25?","k1 controls how quickly repeated occurrences of a term stop adding score (saturation); b controls how strongly the score is normalized by document length relative to the average. Defaults are 1.2 and 0.75."],
+["Mid","How does a phrase query work?","Use a positional index. Intersect the postings for all terms, then for each candidate document check whether there are positions p, p+1, p+2… for the terms in order. Slop allows small gaps."],
+["Mid","Why are postings delta-encoded?","Sorted doc ids turn into small gaps, which need few bits. Variable-byte or bit-packed blocks (PForDelta) shrink postings dramatically, so more of the index stays in memory and the CPU decodes less data."],
+["Mid","Why is Elasticsearch near-real-time, and what's a refresh?","New documents sit in an in-memory buffer (and the translog for durability). A refresh, every 1 s by default, writes the buffer out as a new immutable segment and opens it for search. Until then the document isn't visible."],
+["Mid","How are updates and deletes handled when segments are immutable?","A delete marks the doc in a live-docs bitset; an update is a delete plus a new document in a new segment. Background merges rewrite segments and drop deleted docs."],
+["Mid","Why is deep pagination expensive and what do you use instead?","For page from=10,000 size=10, every shard must produce its top 10,010 and the coordinator merges all of them. Use search_after with a stable sort (plus a point-in-time) to page by cursor."],
+["Senior","Explain WAND / Block-Max WAND.","Each term has an upper bound on its score contribution (Block-Max keeps one per block of postings). During document-at-a-time traversal, if the sum of upper bounds of the terms that could match the next candidate can't exceed the current k-th best score, skip ahead without scoring. It returns exact top-k while touching far fewer documents."],
+["Senior","Document-partitioned vs term-partitioned sharding?","Document-partitioning gives each shard a full index over a subset of docs: easy indexing and scaling, but every query fans out to all shards. Term-partitioning puts each term's full postings on one shard: queries touch fewer shards, but hot terms create hot spots and multi-term queries move large postings over the network. Nearly everyone uses document partitioning with replicas."],
+["Senior","Your query latency p99 is 5x p50 on a 40-shard index. What do you look at?","Fan-out tail latency: slow shards from GC pauses, merges, hot nodes or uneven shard sizes. Check per-shard timings (profile API), merge and refresh activity, heap pressure, cache hit rates. Fixes: fewer, right-sized shards; adaptive replica selection; more replicas; avoid expensive queries (leading wildcards, huge aggregations); time-bounded partial results."],
+["Senior","How would you add synonyms without hurting precision?","Prefer query-time synonym expansion (no reindex needed, can be tuned), use curated domain lists, weight expanded terms lower than original terms, handle multi-word synonyms with graph token filters, and measure with an offline judged set plus online metrics before rollout."],
+["Staff","Design search for an e-commerce catalogue of 50M products at 5,000 QPS.","Source of truth in a database; CDC/outbox stream into the search cluster. Index with per-field analyzers (title, brand, category, attributes), autocomplete via a separate prefix index, filters and facets via doc values. Retrieve with BM25 plus a vector index for semantic queries, fuse, then rerank with LambdaMART on business features (CTR, conversion, stock, margin). Shard by data volume with replicas for QPS; cache popular queries and filters; A/B or interleave ranking changes; monitor zero-result rate and latency per shard."],
+["Staff","How do you build a ranking model when the only labels are clicks?","Clicks carry position and presentation bias. Estimate propensities (e.g., small randomized swaps of results), train with inverse propensity weighting or click models, combine with a smaller human-judged set for evaluation, and validate online with interleaving. Guard against feedback loops by keeping some exploration."],
+["Staff","Retrieval for a RAG system: what would you build and how would you evaluate it?","Hybrid retrieval: BM25 for exact identifiers and rare terms plus dense vectors for paraphrase, fused with RRF, then a cross-encoder reranker on the top 50–100, chunking tuned to the content. Evaluate retrieval separately from generation: recall@k and nDCG on a labelled question set, then answer faithfulness. Monitor queries with no good chunk and add lexical fallbacks."],
+["Staff","When does a search engine not fit, and what would you use?","When you need transactions, strong consistency, or exact relational queries and joins: use a database (possibly with its own full-text index like Postgres tsvector for small scale). For pure semantic similarity at large scale with no lexical needs, a vector database may suffice. For analytics over logs, a columnar store like ClickHouse may beat an inverted index on cost."],
+["Staff","How do BM25F and per-field boosts differ?","Per-field boosts score each field separately and add them, so a term in both title and body can be double-counted and saturation is applied per field. BM25F combines weighted term frequencies across fields first, then applies a single saturation and length normalization, which better matches the probabilistic model."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["What does a postings list store at minimum?",["Term frequencies only","Sorted ids of documents containing the term","The full document text","Document lengths"],1,"Ids, usually with tf and optionally positions."],
+["In BM25, setting k1 = 0 means…",["Length is ignored","A term's score is the same whether it appears once or ten times","IDF is ignored","All documents score zero"],1,"No tf saturation range left: presence only."],
+["Setting b = 0 in BM25…",["Disables IDF","Removes document-length normalization","Doubles tf","Makes queries case-insensitive"],1,"b scales the |D|/avgdl term."],
+["Why delta-encode doc ids?",["To sort them","Gaps are small numbers that compress well","To encrypt the index","To support phrase queries"],1,"Small integers need fewer bits."],
+["A new document in Elasticsearch becomes searchable after…",["fsync","A refresh creates a new segment","A merge","Replication finishes"],1,"Near-real-time, 1 s default."],
+["An update to a document in Lucene is…",["In-place overwrite","A delete marker plus a new document","A merge","Ignored until reindex"],1,"Segments are immutable."],
+["Reciprocal Rank Fusion combines lists using…",["Raw scores","Ranks only, 1/(k + rank)","Embeddings","BM25 IDF"],1,"No score calibration needed."],
+["Best metric for graded relevance in a ranked list?",["Accuracy","nDCG@k","F1","AUC only"],1,"Graded gains with a position discount."],
+["Why is from=10000,size=10 slow?",["Disk is slow","Each shard must return its top 10,010 to the coordinator","The FST is rebuilt","Caches are disabled"],1,"Use search_after."],
+["Dense vector retrieval alone tends to fail on…",["Paraphrases","Exact identifiers like error codes or SKUs","Synonyms","Long documents"],1,"Hybrid with BM25 fixes this."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let s=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)s++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=s+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
