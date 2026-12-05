@@ -24,6 +24,7 @@ Browse the lessons at **https://aryanchandna.github.io/engineering-deep-dives/**
 | 1 | [Transformers from scratch](lessons/transformers-from-scratch/index.html): attention, RoPE, the KV cache, why decoding is memory-bound | AI/ML systems | [`tiny_gpt.py`](lessons/transformers-from-scratch/code/tiny_gpt.py) (NumPy) |
 | 2 | [Designing a payments system](lessons/payments-system-design/index.html): ledgers, double-entry, idempotency, state machines, reconciliation | System design | [`ledger.py`](lessons/payments-system-design/code/ledger.py) (stdlib) |
 | 3 | [How search engines work](lessons/search-engines/index.html): inverted indexes, BM25, top-k with WAND, Lucene segments, learning to rank, hybrid retrieval | Search and retrieval | [`search_engine.py`](lessons/search-engines/code/search_engine.py) (stdlib) |
+| 4 | [CRDTs and collaborative editing](lessons/crdts-collaborative-editing/index.html): OT vs CRDTs, counters, OR-Sets, sequence CRDTs (RGA, YATA, Fugue), clocks, tombstones, how Google Docs and Figma do it | Distributed systems | [`crdt.py`](lessons/crdts-collaborative-editing/code/crdt.py) (stdlib) |
 
 New lessons are added regularly. See [ROADMAP.md](ROADMAP.md) for what's coming.
 
@@ -34,6 +35,7 @@ pip install numpy                                   # only needed for the transf
 python3 lessons/transformers-from-scratch/code/tiny_gpt.py
 python3 lessons/payments-system-design/code/ledger.py
 python3 lessons/search-engines/code/search_engine.py
+python3 lessons/crdts-collaborative-editing/code/crdt.py
 ```
 
 ## Contributing

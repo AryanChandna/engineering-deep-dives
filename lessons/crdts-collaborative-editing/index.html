@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CRDTs and Collaborative Editing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: two people editing one document offline, then syncing
+   PICTURE: a live two-replica editor at the top that converges on sync
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer for unsynced state; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams and tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+
+<style>
+.eds{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:600px){.eds{grid-template-columns:1fr}}
+.ed{display:grid;gap:6px}
+.ed textarea{font:17px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:84px;resize:vertical;width:100%}
+.ed .hd{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:500}
+.ed .q{font-size:12px;color:var(--mute);border:0;padding:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.btn2{background:transparent;color:var(--ink);border:1px solid var(--rule)}
+.st{font-size:13px;color:var(--mute)}
+.conv{font-size:13px;padding:2px 10px;border-radius:99px}
+.conv.y{color:var(--ok);border:1px solid var(--ok)}.conv.n{color:var(--or);background:var(--or-soft)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · distributed systems · 5 Dec 2026</div>
+<h1>CRDTs and collaborative editing</h1>
+<p class="lede">How Google Docs, Figma, Notion-style editors and offline-first apps let many people edit the same thing at once without locks and without losing anyone's work. Operational transformation, conflict-free replicated data types, the clocks underneath, and the costs nobody mentions in the demo.</p>
+</header>
+
+<div class="play" aria-label="Two-replica collaborative editor">
+<div class="eds">
+<div class="ed"><div class="hd"><span>Alice</span><span class="q" id="qa"></span></div><textarea id="ta" spellcheck="false" aria-label="Alice's copy"></textarea></div>
+<div class="ed"><div class="hd"><span>Bob</span><span class="q" id="qb"></span></div><textarea id="tb" spellcheck="false" aria-label="Bob's copy"></textarea></div>
+</div>
+<div class="row">
+<button id="sync" type="button">Sync both ways</button>
+<button id="reset" class="btn2" type="button">Reset</button>
+<span id="conv" class="conv"></span>
+<span class="st" id="stats"></span>
+</div>
+</div>
+<p style="font-size:13px;color:var(--mute);margin-top:0">Both copies are offline until you press Sync. Edit the same word in both, then sync: each keystroke is an RGA operation with a unique id, and both sides converge to the same text without a server deciding.</p>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#problem">The problem</a><a href="#ot">OT</a><a href="#crdt">CRDT basics</a><a href="#types">CRDT zoo</a><a href="#seq">Sequences</a><a href="#clocks">Clocks</a><a href="#cost">Costs</a><a href="#real">In production</a><a href="#trade">Trade-offs</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>Any system where the same data is written in more than one place at once needs a rule for combining concurrent writes: multiplayer editors, offline-first mobile apps, multi-region databases that accept writes in every region, shopping carts that must never lose an item.</p>
+<p>You can avoid the problem with a single leader that orders every write (strong consistency), but then a user on a flaky train connection can't type, and every keystroke pays a round-trip. The alternative is to let every replica accept writes locally and <strong>merge later</strong>.</p>
+<div class="note"><strong>The mental model:</strong> design the data type so that merging is a math problem with one answer. If merge is <strong>commutative</strong> (order doesn't matter), <strong>associative</strong> (grouping doesn't matter) and <strong>idempotent</strong> (duplicates don't matter), then any two replicas that have seen the same set of updates are in the same state, no matter how messages were delayed, reordered or repeated. That guarantee is called <strong>strong eventual consistency</strong>.</div>
+<p>In CAP terms, CRDTs choose availability under partition and give up linearizability. They don't give up correctness: they just define "correct" as "every replica converges, and no acknowledged write is silently dropped".</p>
+
+<h2 id="problem">The problem: concurrent edits</h2>
+<p>Alice and Bob both start from "cat". Offline, Alice inserts "T" at position 0 and deletes the "c" ("Tat"); Bob inserts "h" at position 1 and "s" at the end ("chats"). Now they exchange edits.</p>
+<ul>
+<li><strong>Last-writer-wins on the whole document</strong> keeps one version and silently throws away the other person's work.</li>
+<li><strong>Replaying index-based edits naively</strong> breaks: Bob's "insert h at 1" was relative to "cat", but on Alice's copy position 1 is now after "T". The text corrupts, and the two sides diverge.</li>
+<li><strong>Locking</strong> (one editor at a time) is correct but terrible to use.</li>
+</ul>
+<p>Two families of solutions exist. <strong>Operational transformation</strong> fixes the indexes when an operation arrives. <strong>CRDTs</strong> avoid indexes altogether by giving every element a stable, unique identity.</p>
+
+<h2 id="ot">Operational transformation (OT)</h2>
+<p>OT keeps operations index-based and defines a <code>transform(op1, op2)</code> function that rewrites op1 so it still means the same thing after op2 has been applied.</p>
+<figure class="fig">
+<svg viewBox="0 0 640 260" role="img" aria-label="OT transform diamond: two concurrent operations transformed so both paths reach the same state">
+<style>.n{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.nt{fill:var(--ink);font:500 14px "Geist Mono",monospace}.e{stroke:var(--ink);stroke-width:1.5;fill:none}.eo{stroke:var(--or);stroke-width:2;fill:none;stroke-dasharray:6 4}.lt{fill:var(--ink);font:12px "Geist Mono",monospace}.lo{fill:var(--or);font:12px "Geist Mono",monospace}</style>
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--or)"/></marker></defs>
+<rect class="n" x="270" y="10" width="100" height="36" rx="8"/><text class="nt" x="302" y="33">"cat"</text>
+<rect class="n" x="60" y="112" width="110" height="36" rx="8"/><text class="nt" x="88" y="135">"Tcat"</text>
+<rect class="n" x="470" y="112" width="110" height="36" rx="8"/><text class="nt" x="492" y="135">"chat"</text>
+<rect class="n" x="260" y="214" width="120" height="36" rx="8"/><text class="nt" x="282" y="237">"Tchat"</text>
+<path class="e" d="M285 46L150 110" marker-end="url(#a1)"/><text class="lt" x="110" y="76">A: ins(0,'T')</text>
+<path class="e" d="M355 46L490 110" marker-end="url(#a1)"/><text class="lt" x="440" y="76">B: ins(1,'h')</text>
+<path class="eo" d="M150 150L285 212" marker-end="url(#a2)"/><text class="lo" x="40" y="196">T(B,A) = ins(2,'h')</text>
+<path class="eo" d="M490 150L355 212" marker-end="url(#a2)"/><text class="lo" x="440" y="196">T(A,B) = ins(0,'T')</text>
+</svg>
+<figcaption>Each side applies its own op, then the other side's op transformed against it. Bob's insert shifts right by one because Alice inserted before it; Alice's insert is unaffected. Both reach "Tchat".</figcaption>
+</figure>
+<ul>
+<li><strong>Origins</strong>: Ellis and Gibbs (1989). The <strong>Jupiter</strong> system (Nichols et al., 1995) simplified it with a central server that orders operations, so each client only transforms against the server's stream. Google Wave and then Google Docs use the server-centred Jupiter style.</li>
+<li><strong>Correctness properties</strong>: TP1 (the two paths in the diamond converge) is easy. TP2 (transforming against different sequences of concurrent ops still converges) is what peer-to-peer OT needs, and several published algorithms were later shown to violate it. That's a big reason practical OT keeps a central server.</li>
+<li><strong>Cost</strong>: small metadata (operations are just positions), but transform logic grows quadratically with operation types (insert, delete, format, move…), and it's notoriously hard to get right.</li>
+</ul>
+
+<h2 id="crdt">CRDT fundamentals</h2>
+<p>A conflict-free replicated data type (Shapiro, Preguiça, Baquero and Zawirski, 2011) comes in two styles that are equivalent in power:</p>
+<div class="tbl"><table>
+<thead><tr><th>Style</th><th>What travels</th><th>Requirement</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td>State-based (CvRDT)</td><td>The whole state (or a delta)</td><td>Merge is a join on a semilattice: commutative, associative, idempotent. Updates only move "up".</td><td>Works over any unreliable gossip; state can be large</td></tr>
+<tr><td>Operation-based (CmRDT)</td><td>Each operation</td><td>Concurrent ops commute; delivery is causal and each op applied once (or ops are idempotent)</td><td>Small messages; needs a reliable causal broadcast layer</td></tr>
+<tr><td>Delta-state</td><td>Small deltas that are themselves states</td><td>Same as state-based</td><td>Practical middle ground used by many libraries</td></tr>
+</tbody></table></div>
+<p>Example: a <strong>G-Counter</strong> keeps one slot per replica. A replica increments only its own slot; merge takes the per-slot maximum; value is the sum. Max is commutative, associative and idempotent, so it converges. Merging two plain integers with "+" would double-count on a repeated message; merging them with "max" would lose increments. The per-replica vector is what makes it work.</p>
+
+<h2 id="types">The CRDT zoo</h2>
+<div class="tbl"><table>
+<thead><tr><th>Type</th><th>How it merges</th><th>Semantics to know</th></tr></thead>
+<tbody>
+<tr><td>G-Counter</td><td>Per-replica max</td><td>Increment only</td></tr>
+<tr><td>PN-Counter</td><td>Two G-Counters (P − N)</td><td>Can't enforce "never below zero" without coordination</td></tr>
+<tr><td>LWW-Register</td><td>Keep the value with the highest (timestamp, replica id)</td><td>Concurrent writes: one silently loses; clock skew matters</td></tr>
+<tr><td>MV-Register</td><td>Keep all concurrent values (vector clocks)</td><td>App or user picks; how Amazon Dynamo exposed "siblings"</td></tr>
+<tr><td>G-Set / 2P-Set</td><td>Union / adds and tombstones</td><td>2P-Set: once removed, never re-addable</td></tr>
+<tr><td>OR-Set</td><td>Each add gets a unique tag; remove deletes only observed tags</td><td>Add wins over a concurrent remove (the shopping-cart fix)</td></tr>
+<tr><td>Map / JSON</td><td>Nested CRDTs per key</td><td>Automerge and Yjs documents</td></tr>
+<tr><td>Sequence (RGA, YATA, Logoot, Fugue)</td><td>Unique ids per element plus a deterministic order</td><td>Text, lists; the hard one</td></tr>
+</tbody></table></div>
+
+<h2 id="seq">Sequence CRDTs: how collaborative text actually works</h2>
+<p>The trick is to stop referring to positions. Every character gets a globally unique id, usually <code>(Lamport counter, replica id)</code>. An insert says "put character X, with id I, immediately after the character with id R". Deletes mark a character as a tombstone instead of removing it, so later inserts can still anchor to it.</p>
+<figure class="fig">
+<svg viewBox="0 0 680 250" role="img" aria-label="RGA tree: characters as nodes anchored after their reference, siblings ordered by descending id">
+<style>.c{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.cd{fill:var(--bg);stroke:var(--mute);stroke-width:1.2;stroke-dasharray:4 3}.cn{fill:var(--or-soft);stroke:var(--or);stroke-width:1.5}.ct{fill:var(--ink);font:600 16px "Geist Mono",monospace}.ci{fill:var(--mute);font:11px "Geist Mono",monospace}.l{stroke:var(--mute);stroke-width:1.3;fill:none}</style>
+<rect class="c" x="20" y="100" width="70" height="44" rx="8"/><text class="ct" x="36" y="127">HEAD</text>
+<rect class="cn" x="150" y="30" width="70" height="44" rx="8"/><text class="ct" x="178" y="57">T</text><text class="ci" x="150" y="90">(4,alice)</text>
+<rect class="cd" x="150" y="160" width="70" height="44" rx="8"/><text class="ct" x="178" y="187" fill="var(--mute)">c</text><text class="ci" x="150" y="220">(1,base) ✕</text>
+<rect class="cn" x="290" y="100" width="70" height="44" rx="8"/><text class="ct" x="318" y="127">h</text><text class="ci" x="290" y="160">(5,bob)</text>
+<rect class="c" x="290" y="190" width="70" height="44" rx="8"/><text class="ct" x="318" y="217">a</text><text class="ci" x="372" y="217">(2,base)</text>
+<rect class="c" x="440" y="190" width="70" height="44" rx="8"/><text class="ct" x="468" y="217">t</text><text class="ci" x="440" y="180">(3,base)</text>
+<rect class="cn" x="580" y="190" width="70" height="44" rx="8"/><text class="ct" x="608" y="217">s</text><text class="ci" x="580" y="180">(4,bob)</text>
+<path class="l" d="M90 112L150 60"/><path class="l" d="M90 132L150 180"/><path class="l" d="M220 180L290 130"/><path class="l" d="M220 190L290 210"/><path class="l" d="M360 212H440"/><path class="l" d="M510 212H580"/>
+</svg>
+<figcaption>Each character hangs after the one it was inserted after. Siblings are ordered newest id first, and a pre-order walk reads the text: T, (c deleted), h, a, t, s = "Thats", identical on every replica.</figcaption>
+</figure>
+<ul>
+<li><strong>RGA</strong> (Replicated Growable Array, Roh et al., 2011): the scheme above. Insert is O(1) with a hash map from id to node; reading the text is a tree walk.</li>
+<li><strong>YATA</strong> (Yjs): stores both left and right origins, which gives better ordering for concurrent inserts and lets runs of consecutive characters be stored as one item.</li>
+<li><strong>Logoot / LSEQ / fractional indexing</strong>: give each element a dense position identifier (like 0.5 between 0 and 1). No tombstones needed for ordering, but identifiers can grow long, and concurrent inserts at the same place can interleave.</li>
+<li><strong>Interleaving anomaly</strong>: if Alice types "Hello" and Bob types "World" at the same spot, a bad algorithm can produce "HWeolrllod". RGA and YATA keep each run together in common cases; <strong>Fugue</strong> (Weidner and Kleppmann, 2023) is designed to minimize interleaving in both directions.</li>
+<li><strong>Rich text</strong>: bold, italics and links on ranges are their own problem; <strong>Peritext</strong> (Ink &amp; Switch, 2022) defines how formatting spans behave at their edges under concurrent edits.</li>
+</ul>
+
+<h2 id="clocks">Clocks and causality underneath</h2>
+<ul>
+<li><strong>Lamport clock</strong>: a counter; increment on every local event, and on receive set it to max(local, received) + 1. Gives a total order consistent with causality (if A happened before B, then L(A) &lt; L(B)), but can't tell you that two events were concurrent.</li>
+<li><strong>Vector clock</strong>: one counter per replica. A happened before B if A's vector is ≤ B's in every slot; if neither is ≤ the other, they're <strong>concurrent</strong>. Size grows with the number of replicas.</li>
+<li><strong>Causal delivery</strong>: op-based CRDTs need an op to arrive after the ops it depends on (you can't delete a character you haven't seen inserted). Libraries buffer early ops until their dependencies arrive, exactly what the <code>pending</code> list does in the lesson code.</li>
+<li><strong>Hybrid logical clocks</strong> (physical time plus a logical counter) give timestamps close to wall time for LWW while preserving causality.</li>
+</ul>
+
+<h2 id="cost">The costs nobody shows in the demo</h2>
+<ul>
+<li><strong>Metadata</strong>: a naive sequence CRDT stores an id (counter + replica) and tombstone flag per character: tens of bytes for one byte of text. Yjs groups consecutive characters typed by one user into a single item; Automerge 2 uses a compressed columnar encoding. Kleppmann's benchmark of editing a 260,000-keystroke academic paper went from hundreds of MB in early implementations to a few hundred KB with these techniques.</li>
+<li><strong>Tombstones</strong> pile up. You can only garbage-collect a tombstone once every replica has seen the delete (causal stability), which is hard to know when replicas may be offline for weeks.</li>
+<li><strong>Semantic conflicts</strong>: CRDTs guarantee convergence, not meaning. Two users concurrently booking the last seat both "succeed"; two moves of the same list item can duplicate it; a PN-Counter stock level can go negative. Invariants across replicas need coordination (or escrow/reservations).</li>
+<li><strong>Validation and auth</strong>: a peer can send any operation. Real products still have a server that checks permissions and schema before relaying.</li>
+<li><strong>Undo</strong> means "invert my own operation", not "go back in time", and must itself be a new operation.</li>
+</ul>
+
+<h2 id="real">In production</h2>
+<div class="tbl"><table>
+<thead><tr><th>System</th><th>Approach</th></tr></thead>
+<tbody>
+<tr><td>Google Docs</td><td>OT with a central server (Jupiter lineage, inherited from Google Wave)</td></tr>
+<tr><td>Figma</td><td>Server-authoritative multiplayer inspired by CRDTs: each object property is last-writer-wins at the server, and children are ordered with fractional indexing (Figma engineering blog, 2019)</td></tr>
+<tr><td>Yjs</td><td>YATA-based CRDT library used by many collaborative editors (ProseMirror, TipTap, CodeMirror, Monaco bindings)</td></tr>
+<tr><td>Automerge</td><td>JSON-like CRDT documents for local-first apps, with a Rust core</td></tr>
+<tr><td>Redis Enterprise Active-Active</td><td>CRDT-based data types for multi-region writes</td></tr>
+<tr><td>Riak</td><td>Shipped CRDT data types (counters, sets, maps) in Riak 2.0</td></tr>
+</tbody></table></div>
+<p>The pattern to notice: most commercial products pair a CRDT or OT model with a <strong>central relay server</strong> for auth, persistence and fan-out. Truly peer-to-peer sync is mostly found in local-first apps.</p>
+
+<h2 id="trade">Trade-offs: OT vs CRDT vs a lock</h2>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Central lock / single writer</th><th>OT</th><th>CRDT</th></tr></thead>
+<tbody>
+<tr><td>Offline edits</td><td>No</td><td>Limited (long offline sessions are hard to transform)</td><td>Yes, by design</td></tr>
+<tr><td>Server required</td><td>Yes</td><td>Practically yes</td><td>No (but usually present)</td></tr>
+<tr><td>Metadata size</td><td>Small</td><td>Small</td><td>Larger (ids, tombstones)</td></tr>
+<tr><td>Correctness difficulty</td><td>Easy</td><td>Hard (transform functions)</td><td>Hard (data type design), but provable</td></tr>
+<tr><td>Global invariants</td><td>Easy</td><td>Server can enforce</td><td>Need extra coordination</td></tr>
+</tbody></table></div>
+<p><strong>Rule of thumb:</strong> real-time collaboration with an always-online server and a fixed set of operation types can use OT or a server-ordered model. Offline-first, peer-to-peer, or multi-region writes call for CRDTs. Anything with a hard invariant (money, inventory, seats) needs coordination on that part no matter what.</p>
+
+<h2 id="code">Runnable code: counters, OR-Set and a text CRDT</h2>
+<p>Pure Python standard library. It implements G-Counter, PN-Counter, OR-Set and an RGA sequence with Lamport ids, tombstones and a causal buffer, replays the "cat" example out of order, then fuzzes 200 random three-replica sessions with shuffled delivery and asserts they always converge.</p>
+<button class="copy" id="cp" type="button">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;CRDTs from scratch: state-based counters and sets, plus an operation-based
+sequence CRDT (RGA) for collaborative text. Stdlib only. Run it: every replica
+converges no matter the delivery order.&quot;&quot;&quot;
+import random, itertools
+
+# ---------- State-based CRDTs: merge must be commutative, associative, idempotent ----------
+class GCounter:                       # grow-only counter: one slot per replica, merge = element-wise max
+    def __init__(self, rid): self.rid, self.p = rid, {}
+    def inc(self, n=1): self.p[self.rid] = self.p.get(self.rid, 0) + n
+    def value(self): return sum(self.p.values())
+    def merge(self, o):
+        for r, v in o.p.items(): self.p[r] = max(self.p.get(r, 0), v)
+
+class PNCounter:                      # increments and decrements = two G-Counters
+    def __init__(self, rid): self.P, self.N = GCounter(rid), GCounter(rid)
+    def inc(self, n=1): self.P.inc(n)
+    def dec(self, n=1): self.N.inc(n)
+    def value(self): return self.P.value() - self.N.value()
+    def merge(self, o): self.P.merge(o.P); self.N.merge(o.N)
+
+class ORSet:                          # observed-remove set: add wins over a concurrent remove
+    def __init__(self, rid): self.rid, self.adds, self.removes, self.n = rid, set(), set(), 0
+    def add(self, x):
+        self.n += 1; self.adds.add((x, (self.rid, self.n)))          # unique tag per add
+    def remove(self, x):                                              # remove only the tags we have observed
+        self.removes |= {(e, t) for e, t in self.adds if e == x}
+    def value(self): return {e for e, t in self.adds - self.removes}
+    def merge(self, o): self.adds |= o.adds; self.removes |= o.removes
+
+# ---------- Operation-based sequence CRDT: RGA (Replicated Growable Array) ----------
+class RGA:
+    &quot;&quot;&quot;Each character has a unique id (counter, replica). An insert says &#x27;put me after id X&#x27;.
+    Siblings inserted after the same id are ordered by descending id, so every replica
+    makes the same choice. Deletes leave tombstones so later inserts can still anchor.&quot;&quot;&quot;
+    HEAD = (0, &quot;&quot;)
+    def __init__(self, rid):
+        self.rid, self.clock = rid, 0
+        self.after = {self.HEAD: []}          # id -&gt; child ids inserted directly after it
+        self.char, self.dead = {}, set()
+        self.pending = []                     # ops whose anchor hasn&#x27;t arrived yet (causal buffer)
+
+    def _visible_ids(self):
+        out, stack = [], list(reversed(self.after[self.HEAD]))
+        while stack:                          # pre-order walk; children kept sorted newest-first
+            i = stack.pop(); out.append(i)
+            stack.extend(reversed(self.after[i]))
+        return [i for i in out if i not in self.dead]
+
+    def text(self): return &quot;&quot;.join(self.char[i] for i in self._visible_ids())
+
+    def insert(self, pos, ch):                # local op -&gt; returns the op to broadcast
+        ids = self._visible_ids()
+        ref = self.HEAD if pos == 0 else ids[pos - 1]
+        self.clock += 1
+        op = (&quot;ins&quot;, (self.clock, self.rid), ref, ch)
+        self.apply(op); return op
+
+    def delete(self, pos):
+        op = (&quot;del&quot;, self._visible_ids()[pos]); self.apply(op); return op
+
+    def apply(self, op):
+        if op[0] == &quot;ins&quot;:
+            _, oid, ref, ch = op
+            if oid in self.char: return                      # idempotent
+            if ref not in self.after: self.pending.append(op); return
+            self.clock = max(self.clock, oid[0])             # Lamport clock keeps new ids larger
+            self.char[oid], self.after[oid] = ch, []
+            sib = self.after[ref]; sib.append(oid); sib.sort(reverse=True)
+        else:
+            if op[1] not in self.char: self.pending.append(op); return
+            self.dead.add(op[1])
+        ready, self.pending = self.pending, []
+        for p in ready: self.apply(p)                        # retry anything now unblocked
+
+def demo():
+    # Counters and sets: merge in any order, any number of times
+    a, b = PNCounter(&quot;a&quot;), PNCounter(&quot;b&quot;)
+    a.inc(5); b.inc(3); b.dec(1); a.merge(b); b.merge(a); a.merge(b)
+    print(&quot;PN-Counter:&quot;, a.value(), b.value())
+    s1, s2 = ORSet(&quot;1&quot;), ORSet(&quot;2&quot;)
+    s1.add(&quot;milk&quot;); s2.merge(s1); s2.remove(&quot;milk&quot;); s1.add(&quot;milk&quot;)   # concurrent re-add
+    s1.merge(s2); s2.merge(s1)
+    print(&quot;OR-Set (add wins):&quot;, s1.value(), s2.value())
+
+    # Two users edit &quot;cat&quot; concurrently while offline
+    base = RGA(&quot;base&quot;); ops0 = [base.insert(i, c) for i, c in enumerate(&quot;cat&quot;)]
+    alice, bob = RGA(&quot;alice&quot;), RGA(&quot;bob&quot;)
+    for r in (alice, bob):
+        for op in ops0: r.apply(op)
+    ops_a = [alice.insert(0, &quot;T&quot;), alice.delete(1)]           # &quot;Tat&quot;... alice turns c-&gt;T
+    ops_b = [bob.insert(3, &quot;s&quot;), bob.insert(1, &quot;h&quot;)]          # &quot;chats&quot;
+    print(&quot;alice local:&quot;, alice.text(), &quot;| bob local:&quot;, bob.text())
+    for op in ops_b: alice.apply(op)
+    for op in reversed(ops_a): bob.apply(op)                  # deliberately out of order: buffered
+    print(&quot;after sync:&quot;, alice.text(), &quot;|&quot;, bob.text())
+
+    # Fuzz: 3 replicas, random concurrent edits, shuffled delivery -&gt; must converge
+    random.seed(7); worst = 0
+    for trial in range(200):
+        reps = [RGA(f&quot;r{i}&quot;) for i in range(3)]; log = []
+        for _ in range(30):
+            r = random.choice(reps)
+            if r.text() and random.random() &lt; 0.3: log.append(r.delete(random.randrange(len(r.text()))))
+            else: log.append(r.insert(random.randint(0, len(r.text())), random.choice(&quot;abcde&quot;)))
+        for r in reps:
+            shuffled = log[:]; random.shuffle(shuffled)
+            for op in shuffled: r.apply(op)
+        assert len({r.text() for r in reps}) == 1, &quot;diverged!&quot;
+        worst = max(worst, len(reps[0].char) - len(reps[0].text()))
+    print(&quot;fuzz: 200 trials x 3 replicas converged; max tombstones kept:&quot;, worst)
+
+if __name__ == &quot;__main__&quot;:
+    demo()</code></pre>
+<p>Output (verified):</p>
+<pre><code>PN-Counter: 7 7
+OR-Set (add wins): {'milk'} {'milk'}
+alice local: Tat | bob local: chats
+after sync: Thats | Thats
+fuzz: 200 trials x 3 replicas converged; max tombstones kept: 13</code></pre>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Answer out loud first. Levels: junior, mid, senior, staff.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"CRDTs resolve all conflicts."</strong> They guarantee convergence. Whether the converged result is what users meant depends on the type you chose.</li>
+<li><strong>"Just use timestamps (LWW)."</strong> LWW drops concurrent writes and depends on clock sync; fine for a profile photo, wrong for a document or a cart.</li>
+<li><strong>"Google Docs uses CRDTs."</strong> It uses OT with a central server.</li>
+<li><strong>"Figma is a pure peer-to-peer CRDT."</strong> It's server-authoritative with CRDT-inspired per-property LWW.</li>
+<li><strong>"Op-based CRDTs work over any network."</strong> They need causal delivery and exactly-once (or idempotent) application.</li>
+<li><strong>"Deletes free memory."</strong> They create tombstones that live until every replica has seen them.</li>
+<li><strong>"A PN-Counter can enforce stock ≥ 0."</strong> Not without coordination; two replicas can each sell the last item.</li>
+<li><strong>"Vector clocks give a total order."</strong> They give a partial order and detect concurrency; Lamport clocks give a total order (with tie-breaks) but can't detect concurrency.</li>
+<li><strong>"Eventual consistency means replicas converge."</strong> Plain eventual consistency allows conflicts to be resolved arbitrarily later; strong eventual consistency guarantees equal state once the same updates are delivered.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+<h3>Hands-on exercises</h3>
+<ol>
+<li><strong>LWW-Map with tombstones.</strong> Add a last-writer-wins map to the code using (Lamport time, replica id) as the timestamp, with deletes as timestamped tombstones. Fuzz it like the RGA test.</li>
+<li><strong>Interleaving test.</strong> Have two replicas each type a 5-letter word at the same position concurrently, sync, and check whether the words interleave. Then change the sibling ordering rule and see what changes.</li>
+<li><strong>Real library.</strong> Build a two-tab collaborative textarea with Yjs (y-websocket or BroadcastChannel). Measure the encoded document size after 10,000 random edits, then after <code>Y.encodeStateAsUpdate</code>, and compare with the plain text size.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Shapiro, Preguiça, Baquero and Zawirski, <a href="https://inria.hal.science/inria-00609399">Conflict-free Replicated Data Types</a> (2011), and the longer technical report "A comprehensive study of Convergent and Commutative Replicated Data Types"</li>
+<li>Martin Kleppmann, <a href="https://www.youtube.com/watch?v=x7drE24geUw">CRDTs: The Hard Parts</a> (talk, 2020)</li>
+<li><a href="https://crdt.tech/">crdt.tech</a>: papers, implementations and resources</li>
+<li>Evan Wallace, <a href="https://www.figma.com/blog/how-figmas-multiplayer-technology-works/">How Figma's multiplayer technology works</a> (2019)</li>
+<li>Nichols, Curtis, Dixon and Lamping, High-latency, low-bandwidth windowing in the Jupiter collaboration system (UIST 1995)</li>
+<li>Nicolaescu et al., Near Real-Time Peer-to-Peer Shared Editing on Extensible Data Types (YATA, 2016), and the <a href="https://docs.yjs.dev/">Yjs docs</a></li>
+<li>Weidner and Kleppmann, <a href="https://arxiv.org/abs/2305.00583">The Art of the Fugue: Minimizing Interleaving in Collaborative Text Editing</a> (2023)</li>
+<li>Litt et al., <a href="https://www.inkandswitch.com/peritext/">Peritext: A CRDT for Rich-Text Collaboration</a> (Ink &amp; Switch, 2022)</li>
+<li>Kleppmann et al., <a href="https://www.inkandswitch.com/local-first/">Local-first software</a> (Ink &amp; Switch, 2019)</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+// ---- RGA in JS (same rules as the Python code) ----
+class RGA{constructor(r){this.r=r;this.c=0;this.after=new Map([["0:",[]]]);this.ch=new Map();this.dead=new Set();this.pend=[]}
+ static k(id){return id[0]+":"+id[1]}
+ ids(){const out=[],st=[...this.after.get("0:")].reverse();while(st.length){const i=st.pop();out.push(i);st.push(...[...this.after.get(i)].reverse())}return out.filter(i=>!this.dead.has(i))}
+ text(){return this.ids().map(i=>this.ch.get(i)).join("")}
+ ins(pos,c){const v=this.ids();const ref=pos===0?"0:":v[pos-1];this.c++;const op=["i",[this.c,this.r],ref,c];this.apply(op);return op}
+ del(pos){const op=["d",this.ids()[pos]];this.apply(op);return op}
+ cmp(a,b){const [ca,ra]=a.split(":"),[cb,rb]=b.split(":");return (+cb-+ca)||(rb<ra?-1:rb>ra?1:0)}
+ apply(op){if(op[0]==="i"){const k=RGA.k(op[1]);if(this.ch.has(k))return;if(!this.after.has(op[2])){this.pend.push(op);return}this.c=Math.max(this.c,op[1][0]);this.ch.set(k,op[3]);this.after.set(k,[]);const s=this.after.get(op[2]);s.push(k);s.sort((a,b)=>this.cmp(a,b))}
+  else{if(!this.ch.has(op[1])){this.pend.push(op);return}this.dead.add(op[1])}
+  const p=this.pend;this.pend=[];p.forEach(o=>this.apply(o))}}
+let A,B,outA,outB,prevA,prevB;
+function reset(){A=new RGA("alice");B=new RGA("bob");const seed=[];"cat".split("").forEach((c,i)=>seed.push(A.ins(i,c)));seed.forEach(o=>B.apply(o));outA=[];outB=[];prevA=A.text();prevB=B.text();$("ta").value=prevA;$("tb").value=prevB;ui()}
+function edit(rep,ta,out,prev){const nw=ta.value;let p=0;while(p<prev.length&&p<nw.length&&prev[p]===nw[p])p++;let s=0;while(s<prev.length-p&&s<nw.length-p&&prev[prev.length-1-s]===nw[nw.length-1-s])s++;
+ for(let i=0;i<prev.length-p-s;i++)out.push(rep.del(p));for(let i=0;i<nw.length-p-s;i++)out.push(rep.ins(p+i,nw[p+i]));return rep.text()}
+$("ta").addEventListener("input",()=>{prevA=edit(A,$("ta"),outA,prevA);ui()});
+$("tb").addEventListener("input",()=>{prevB=edit(B,$("tb"),outB,prevB);ui()});
+$("sync").addEventListener("click",()=>{outA.forEach(o=>B.apply(o));outB.forEach(o=>A.apply(o));outA=[];outB=[];prevA=A.text();prevB=B.text();$("ta").value=prevA;$("tb").value=prevB;ui()});
+$("reset").addEventListener("click",reset);
+function ui(){$("qa").textContent=outA.length+" unsent ops";$("qb").textContent=outB.length+" unsent ops";const same=A.text()===B.text();const c=$("conv");c.textContent=same?"Converged":"Diverged until sync";c.className="conv "+(same?"y":"n");
+ $("stats").textContent="Alice stores "+A.ch.size+" chars ("+(A.ch.size-A.text().length)+" tombstones)"}
+reset();
+
+$("cp").addEventListener("click",()=>{const t=$("src").innerText;navigator.clipboard.writeText(t).then(()=>{$("cp").textContent="Copied"},()=>{const r=document.createRange();r.selectNodeContents($("src"));const sl=getSelection();sl.removeAllRanges();sl.addRange(r);$("cp").textContent="Selected"})});
+
+const G=[
+["Junior","What problem do CRDTs solve?","Letting multiple replicas accept writes independently (offline, in different regions, without locks) and still end up in the same state once they've exchanged updates, without a coordinator deciding conflicts."],
+["Junior","What three properties must a state-based merge function have, and why?","Commutative (order of merges doesn't matter), associative (grouping doesn't matter) and idempotent (merging the same state twice changes nothing). Together they make the result independent of message reordering, batching and duplication."],
+["Junior","Why can't a counter replicated across nodes just merge by adding or by taking the max?","Adding double-counts when the same state is received twice. Max loses increments made concurrently on different replicas. A G-Counter keeps a slot per replica and takes the per-slot max, then sums."],
+["Junior","What's the difference between OT and CRDTs in one sentence each?","OT keeps index-based operations and rewrites (transforms) them against concurrent operations so they still apply correctly. CRDTs give every element a unique id and define a merge or operation semantics that commutes, so no rewriting is needed."],
+["Mid","How does an OR-Set make add win over a concurrent remove?","Each add creates a unique tag. Remove deletes only the tags the remover has observed. A concurrent add has a new tag the remover never saw, so it survives the merge."],
+["Mid","Why do sequence CRDTs keep tombstones?","Other replicas may concurrently insert after a character that was deleted. The deleted element must still exist as an anchor so their insert lands in the right place. Tombstones can be dropped only after every replica has seen the delete."],
+["Mid","Lamport clocks vs vector clocks?","Lamport: one counter; gives a total order consistent with causality but can't detect concurrency. Vector clocks: one counter per replica; compare element-wise to tell 'happened before' from 'concurrent', at a size cost proportional to the number of replicas."],
+["Mid","What does an op-based CRDT require from the network?","Causal delivery (an op arrives after the ops it depends on) and exactly-once application, or idempotent ops plus de-duplication. Libraries buffer ops whose dependencies are missing."],
+["Mid","What's the interleaving anomaly?","Two users typing at the same position concurrently get their characters mixed together ('HWeolrllod'). Good sequence CRDTs keep each user's run contiguous; Fugue was designed to minimize this."],
+["Senior","Why does Google Docs use OT with a central server rather than peer-to-peer OT?","With a central server ordering all ops (Jupiter model), clients only need TP1 transforms against one stream. Peer-to-peer OT needs TP2, which is very hard to satisfy; several published algorithms were found incorrect."],
+["Senior","How does Figma handle multiplayer?","Server-authoritative. Each object is a map of properties, and concurrent edits to the same property resolve last-writer-wins at the server; edits to different properties merge. Child order uses fractional indexing. It borrows CRDT ideas without being a fully decentralized CRDT."],
+["Senior","How would you reduce the memory cost of a text CRDT?","Store runs of consecutive characters from the same user as one item (Yjs), use compact or columnar encodings (Automerge), garbage-collect tombstones once causally stable, snapshot and compact history, and avoid per-character objects in memory."],
+["Senior","Two users edit an inventory count with a PN-Counter and stock goes negative. Fix it.","CRDTs can't enforce a global invariant without coordination. Options: route decrements through a single owner, use escrow or reservations (split the stock into per-replica allowances that need coordination to rebalance), or use a consensus-backed counter for that field only."],
+["Staff","Design a collaborative document editor for 50 concurrent editors per document.","Client-side CRDT (e.g., Yjs) or OT document model; a stateless WebSocket relay layer sharded by document id with sticky routing; server validates auth and schema, persists ops to a log and periodic compacted snapshots; presence (cursors) sent separately as ephemeral, lossy messages; offline edits buffered locally and synced on reconnect; metrics on doc size, op rate, sync lag."],
+["Staff","When would you not use CRDTs?","When you need strong invariants or linearizable reads (payments, bookings, unique usernames), when a single-writer model is acceptable and simpler, or when metadata overhead and tombstone GC would dominate (high-churn data with long-offline clients)."],
+["Staff","How do you migrate a CRDT document schema?","Version the document; write migrations as deterministic operations that every replica applies the same way; keep old clients read-only or upgrade them before they write; avoid transforms that depend on local state; Cambria-style lenses (Ink & Switch) translate between schema versions bidirectionally."],
+["Staff","Multi-region active-active database with CRDT types: what do you tell product teams?","Writes are fast and always accepted locally, and replicas converge, but concurrent updates resolve by the type's rules (counters add, sets add-win, registers LWW). Anything needing uniqueness or a hard limit must go through a single home region or a consensus path. Clocks matter for LWW fields."],
+["Staff","How do you test a CRDT implementation?","Property-based tests: generate random ops across several replicas, deliver in random orders with duplicates and delays, and assert convergence and type-specific invariants. Add model checking for small cases and fuzz long offline sessions, exactly like the lesson's fuzz loop at larger scale."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["Strong eventual consistency guarantees that…",["Replicas agree at every moment","Replicas that received the same updates are in the same state","Writes are linearizable","No tombstones are kept"],1,"Same updates delivered, same state."],
+["A state-based CRDT merge must be…",["Commutative, associative, idempotent","Only commutative","Reversible","Ordered by timestamp"],0,"These make delivery order and duplicates irrelevant."],
+["G-Counter merge is…",["Sum of both states","Per-replica maximum","Last writer wins","Average"],1,"Value is the sum of slots."],
+["In an OR-Set, a concurrent add and remove of the same element result in…",["Element removed","Element present","Error","Depends on clocks"],1,"Remove only deletes tags it observed."],
+["Google Docs collaboration is based on…",["CRDTs","Operational transformation with a central server","Locks","Blockchain"],1,"Jupiter-style OT."],
+["Why do text CRDTs keep tombstones?",["For undo only","So concurrent inserts can still anchor to deleted characters","To speed up reads","Because of disk limits"],1,"GC after causal stability."],
+["Vector clocks can detect…",["Exact wall time","Whether two events are concurrent","Clock skew","Network partitions"],1,"Neither vector dominates the other."],
+["Op-based CRDTs need the network layer to provide…",["Total order broadcast","Causal delivery and exactly-once (or idempotent) application","Encryption","Low latency"],1,"Buffer ops until dependencies arrive."],
+["LWW-Register's main weakness is…",["Memory use","Concurrent writes are silently dropped and clock skew decides","It never converges","It needs a server"],1,"Fine for some fields, wrong for documents."],
+["A hard invariant like 'stock ≥ 0' across replicas needs…",["A bigger CRDT","Coordination (single owner, escrow, or consensus)","Vector clocks","Tombstones"],1,"Convergence isn't invariant preservation."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let s=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)s++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=s+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
