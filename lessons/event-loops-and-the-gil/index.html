@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Event Loops and the GIL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: a single-threaded scheduler stepping through its queues
+   PICTURE: a steppable Node event loop at the top that runs a real script phase by phase
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer for the running callback; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams and tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+
+<style>
+.loopwrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px}
+@media(max-width:640px){.loopwrap{grid-template-columns:1fr}}
+.src{font:13px/1.6 "Geist Mono",monospace;background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;white-space:pre;overflow-x:auto;margin:0}
+.src .hl{background:var(--or-soft);color:var(--ink);display:inline-block;width:100%}
+.qs{display:grid;gap:6px;font-size:13px}
+.qrow{display:grid;grid-template-columns:10ch 1fr;gap:8px;align-items:start}
+.qrow b{font-weight:500;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;min-height:22px}
+.chip{font:12px "Geist Mono",monospace;border:1px solid var(--rule);border-radius:6px;padding:1px 6px;background:var(--bg)}
+.chip.run{border-color:var(--or);background:var(--or-soft)}
+.out{font:13px "Geist Mono",monospace;background:var(--bg);border:1px solid var(--rule);border-radius:8px;padding:8px 10px;min-height:120px}
+.phase{font-size:14px;margin:6px 0}
+.phase strong{color:var(--or)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · runtimes and concurrency · 6 Dec 2026</div>
+<h1>Event loops, libuv and the GIL</h1>
+<p class="lede">How Node.js serves thousands of connections on one thread, what libuv's thread pool really does, why Python threads don't speed up CPU work, how asyncio works underneath, and what free-threaded Python changes. The questions behind every "why is my server slow under load" incident.</p>
+</header>
+
+<div class="play" aria-label="Step through the Node.js event loop">
+<div class="loopwrap">
+<pre class="src" id="srcv"></pre>
+<div>
+<div class="phase" id="ph">Press Step to run the script.</div>
+<div class="qs">
+<div class="qrow"><b>Call stack</b><div class="chips" id="q-stack"></div></div>
+<div class="qrow"><b>nextTick</b><div class="chips" id="q-tick"></div></div>
+<div class="qrow"><b>Microtasks</b><div class="chips" id="q-micro"></div></div>
+<div class="qrow"><b>Timers</b><div class="chips" id="q-timer"></div></div>
+<div class="qrow"><b>Check</b><div class="chips" id="q-check"></div></div>
+</div>
+</div>
+</div>
+<div class="row" style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0"><button id="step" type="button">Step</button><button id="rs" type="button" style="background:transparent;color:var(--ink);border:1px solid var(--rule)">Restart</button></div>
+<div class="out" id="outv" aria-live="polite"></div>
+</div>
+<p style="font-size:13px;color:var(--mute);margin-top:0">Each Step runs one unit of work, the way Node does: finish the synchronous script, drain nextTick, drain promise microtasks, then move through the loop's phases. Order matches the verified output of the lesson's Node script.</p>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#node">Node &amp; libuv</a><a href="#phases">Phases</a><a href="#micro">Microtasks</a><a href="#pool">Thread pool</a><a href="#scale">Using cores</a><a href="#gil">The GIL</a><a href="#asyncio">asyncio</a><a href="#ft">Free-threading</a><a href="#compare">Compared</a><a href="#trade">Failure modes</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>Most backend time is spent <strong>waiting</strong>: for the database, another service, the disk, the client's slow connection. A thread per connection wastes memory (a native thread reserves a stack, typically 1–8 MB of address space) and context switches. An <strong>event loop</strong> lets one thread juggle thousands of connections by never waiting: it asks the OS "tell me which sockets are ready", runs the code for those, and goes back to asking.</p>
+<div class="note"><strong>The mental model:</strong> an event loop is <code>while (true) { events = wait_for_ready_io(timeout); for (cb of events) run(cb); run_due_timers(); }</code>. It's fast as long as every callback is short. The moment one callback computes for 200 ms, <em>every</em> other request waits 200 ms. Concurrency (many things in progress) is not parallelism (many things computing at once).</div>
+<p>Python's GIL is a related idea from a different direction: CPython lets only one thread execute Python bytecode at a time. Threads still help for waiting, but not for computing.</p>
+
+<h2 id="node">Node.js: V8 plus libuv</h2>
+<ul>
+<li><strong>V8</strong> compiles and runs your JavaScript on the main thread, with a single call stack.</li>
+<li><strong>libuv</strong> is a C library providing the event loop, non-blocking network I/O, timers, and a <strong>thread pool</strong> for work the OS can't do asynchronously.</li>
+<li>For sockets, libuv uses the OS readiness or completion API: <strong>epoll</strong> on Linux, <strong>kqueue</strong> on macOS/BSD, <strong>IOCP</strong> on Windows. One thread can watch tens of thousands of sockets because the kernel does the waiting.</li>
+<li>"Node is single-threaded" is only true of your JavaScript. A running Node process has the main thread, 4 libuv pool threads by default, and V8 background threads for garbage collection and compilation.</li>
+</ul>
+
+<h2 id="phases">The event loop phases</h2>
+<figure class="fig">
+<svg viewBox="0 0 640 300" role="img" aria-label="Node.js event loop phases in order: timers, pending callbacks, idle/prepare, poll, check, close callbacks">
+<style>.p{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.pk{fill:var(--or-soft);stroke:var(--or);stroke-width:1.8}.pt{fill:var(--ink);font:600 13px Geist,sans-serif}.ps{fill:var(--mute);font:11px "Geist Mono",monospace}.ar{stroke:var(--mute);stroke-width:1.5;fill:none}</style>
+<defs><marker id="mk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>
+<rect class="pk" x="40" y="20" width="170" height="54" rx="10"/><text class="pt" x="56" y="44">1. timers</text><text class="ps" x="56" y="62">setTimeout, setInterval</text>
+<rect class="p" x="240" y="20" width="170" height="54" rx="10"/><text class="pt" x="256" y="44">2. pending callbacks</text><text class="ps" x="256" y="62">deferred system errors</text>
+<rect class="p" x="440" y="20" width="170" height="54" rx="10"/><text class="pt" x="456" y="44">3. idle, prepare</text><text class="ps" x="456" y="62">internal</text>
+<rect class="pk" x="440" y="130" width="170" height="64" rx="10"/><text class="pt" x="456" y="154">4. poll</text><text class="ps" x="456" y="172">wait for I/O, run</text><text class="ps" x="456" y="186">I/O callbacks</text>
+<rect class="pk" x="240" y="226" width="170" height="54" rx="10"/><text class="pt" x="256" y="250">5. check</text><text class="ps" x="256" y="268">setImmediate</text>
+<rect class="p" x="40" y="226" width="170" height="54" rx="10"/><text class="pt" x="56" y="250">6. close callbacks</text><text class="ps" x="56" y="268">socket.on('close')</text>
+<path class="ar" d="M210 47H236" marker-end="url(#mk)"/><path class="ar" d="M410 47H436" marker-end="url(#mk)"/><path class="ar" d="M525 74V126" marker-end="url(#mk)"/><path class="ar" d="M525 194V253H414" marker-end="url(#mk)"/><path class="ar" d="M240 253H214" marker-end="url(#mk)"/><path class="ar" d="M125 226V78" marker-end="url(#mk)"/>
+<text class="ps" x="232" y="150">between every callback:</text><text class="ps" x="232" y="166">drain nextTick queue,</text><text class="ps" x="232" y="182">then promise microtasks</text>
+</svg>
+<figcaption>Each phase has a FIFO queue of callbacks. The loop exits when nothing is pending (no timers, handles or requests keep it alive).</figcaption>
+</figure>
+<ul>
+<li><strong>Timers</strong> run callbacks whose threshold has passed. A timer is a minimum delay, never a guarantee; <code>setTimeout(fn, 0)</code> is clamped to 1 ms.</li>
+<li><strong>Poll</strong> is where the loop blocks in epoll/kqueue waiting for I/O, but only until the nearest timer is due, or not at all if setImmediate callbacks are queued.</li>
+<li><strong>Check</strong> runs <code>setImmediate</code> callbacks right after poll.</li>
+<li><code>setTimeout(0)</code> vs <code>setImmediate</code> in the main script: order is <em>not deterministic</em> (depends on whether 1 ms passed before the loop started). Inside an I/O callback, <code>setImmediate</code> always runs first, because check comes right after poll.</li>
+</ul>
+
+<h2 id="micro">nextTick and microtasks</h2>
+<ul>
+<li><code>process.nextTick</code> callbacks run as soon as the current operation finishes, before promise microtasks and before the loop continues.</li>
+<li><strong>Promise</strong> reactions (<code>.then</code>, the continuation after <code>await</code>) and <code>queueMicrotask</code> go in the V8 microtask queue, drained right after the nextTick queue.</li>
+<li>Since Node 11, both queues are drained <strong>between every individual timer or immediate callback</strong>, matching browser behaviour; before that they ran between phases.</li>
+<li><strong>Starvation</strong>: a callback that keeps scheduling nextTick (or a promise chain that never yields to I/O) prevents the loop from ever reaching the poll phase. Requests time out while CPU looks busy.</li>
+<li>Browsers have no nextTick or setImmediate, but the same rule holds: after each task, the microtask queue is drained completely before rendering or the next task.</li>
+</ul>
+
+<h2 id="pool">The libuv thread pool</h2>
+<p>Some operations have no good non-blocking OS API, so libuv runs them on a pool of worker threads and posts the result back to the loop.</p>
+<div class="tbl"><table>
+<thead><tr><th>Uses the thread pool</th><th>Does not (OS async)</th></tr></thead>
+<tbody>
+<tr><td>File system (<code>fs.*</code> except watch)</td><td>TCP/UDP sockets, HTTP</td></tr>
+<tr><td><code>dns.lookup</code> (calls getaddrinfo)</td><td><code>dns.resolve*</code> (c-ares, network based)</td></tr>
+<tr><td>Async <code>crypto</code>: pbkdf2, scrypt, randomBytes, some key generation</td><td>Pipes, TTYs, signals, child processes</td></tr>
+<tr><td><code>zlib</code> async compression</td><td>Timers</td></tr>
+</tbody></table></div>
+<ul>
+<li>Default size <strong>4</strong>, set with the <code>UV_THREADPOOL_SIZE</code> environment variable (max 1024) before the pool is first used.</li>
+<li>In the lesson code, 8 pbkdf2 jobs finished in two waves (about 65 ms, then about 118 ms): 4 ran at a time.</li>
+<li><strong>Classic incident</strong>: slow DNS plus many outbound HTTP calls with <code>dns.lookup</code> fill all 4 pool threads, and unrelated file reads and crypto calls queue behind them. Fixes: cache DNS, raise the pool size, or use resolver-based lookups.</li>
+</ul>
+
+<h2 id="scale">Using more than one core in Node</h2>
+<ul>
+<li><strong>Multiple processes</strong>: run one Node process per core behind a load balancer or with the <code>cluster</code> module (or a process manager or container replicas). Each process has its own heap and event loop.</li>
+<li><strong>worker_threads</strong>: separate V8 isolates in the same process, for CPU-heavy work (image processing, parsing, crypto). They communicate by message passing, with <code>SharedArrayBuffer</code> and <code>Atomics</code> for shared memory.</li>
+<li>Measure loop health with <code>perf_hooks.monitorEventLoopDelay()</code>: p99 event-loop delay above ~50–100 ms means callbacks are blocking.</li>
+</ul>
+
+<h2 id="gil">Python: the Global Interpreter Lock</h2>
+<p>CPython manages memory with <strong>reference counting</strong>: every object has a counter that's incremented and decremented constantly. Making every counter update thread-safe would need atomic operations or locks everywhere. The GIL takes the simpler route: one mutex around the whole interpreter, so only one thread runs Python bytecode at a time.</p>
+<figure class="fig">
+<svg viewBox="0 0 640 150" role="img" aria-label="Two Python threads take turns holding the GIL; I/O waits release it">
+<style>.g1{fill:var(--or);}.g2{fill:var(--ink);}.gw{fill:var(--rule);}.gt{fill:var(--ink);font:500 13px Geist,sans-serif}.gs{fill:var(--mute);font:11px "Geist Mono",monospace}</style>
+<text class="gt" x="10" y="44">Thread A</text><text class="gt" x="10" y="94">Thread B</text>
+<rect class="g1" x="90" y="30" width="90" height="22" rx="3"/><rect class="gw" x="180" y="30" width="90" height="22" rx="3"/><rect class="g1" x="270" y="30" width="90" height="22" rx="3"/><rect class="gw" x="360" y="30" width="150" height="22" rx="3"/><rect class="g1" x="510" y="30" width="110" height="22" rx="3"/>
+<rect class="gw" x="90" y="80" width="90" height="22" rx="3"/><rect class="g2" x="180" y="80" width="90" height="22" rx="3"/><rect class="gw" x="270" y="80" width="90" height="22" rx="3"/><rect class="g2" x="360" y="80" width="150" height="22" rx="3"/><rect class="gw" x="510" y="80" width="110" height="22" rx="3"/>
+<text class="gs" x="96" y="128">holds GIL</text><text class="gs" x="186" y="128">5 ms switch</text><text class="gs" x="366" y="128">B in C code that keeps the GIL</text>
+</svg>
+<figcaption>Coloured = running Python bytecode with the GIL; grey = waiting. Two CPU-bound threads take turns, so they finish no faster than running one after the other.</figcaption>
+</figure>
+<ul>
+<li>The running thread is asked to drop the GIL every <strong>switch interval</strong>, 5 ms by default (<code>sys.getswitchinterval()</code>), so other threads get a turn.</li>
+<li>The GIL is <strong>released</strong> during blocking I/O (socket reads, file reads, <code>time.sleep</code>) and by many C extensions during heavy work (NumPy, hashlib on large inputs, zlib). That's why threads do speed up I/O-bound code, and NumPy can use several cores.</li>
+<li>The lesson code ran the same CPU loop twice: serial 1.28 s, two threads 1.23 s (no gain), two processes 0.74 s.</li>
+<li>The GIL does <strong>not</strong> make your code thread-safe: <code>counter += 1</code> is several bytecodes, and a switch can happen between them. You still need locks for shared state.</li>
+<li>For CPU parallelism: <code>multiprocessing</code> or <code>ProcessPoolExecutor</code> (separate interpreters, pickled arguments), native extensions that release the GIL, or free-threaded builds.</li>
+</ul>
+
+<h2 id="asyncio">asyncio underneath</h2>
+<p>asyncio is the same event-loop idea in Python. A coroutine is a resumable function; <code>await</code> suspends it and hands control back to the loop, which runs whatever else is ready and uses <code>selectors</code> (epoll/kqueue) to wait for I/O. The toy loop in the code section implements exactly that with generators in about 20 lines.</p>
+<ul>
+<li><strong>Tasks</strong> wrap coroutines and are scheduled on the loop. Keep a reference to tasks you create: the loop only holds weak references, so an unreferenced fire-and-forget task can be garbage-collected mid-flight (the docs warn about this).</li>
+<li><strong>Blocking calls</strong> (<code>time.sleep</code>, <code>requests.get</code>, a sync DB driver, heavy JSON) freeze every task on the loop. In the lesson code, a 300 ms <code>time.sleep</code> inside a task stretched the heartbeat gap to 312 ms; <code>asyncio.to_thread</code> kept it at 11 ms.</li>
+<li>Debug mode (<code>PYTHONASYNCIODEBUG=1</code>) logs callbacks slower than <code>loop.slow_callback_duration</code> (100 ms by default).</li>
+<li><strong>TaskGroup</strong> (3.11+) gives structured concurrency: if one child task fails, the others are cancelled and the error propagates.</li>
+<li><strong>Backpressure</strong>: <code>asyncio.gather</code> on 10,000 requests opens 10,000 connections at once. Bound it with a <code>Semaphore</code> or a worker queue.</li>
+<li><strong>uvloop</strong> replaces the default loop with one built on libuv and is typically 2–4x faster for networking.</li>
+<li><strong>FastAPI detail</strong>: <code>async def</code> endpoints run on the event loop (so never block in them); plain <code>def</code> endpoints run in a thread pool (AnyIO, 40 threads by default), which is safe for blocking libraries.</li>
+</ul>
+
+<h2 id="ft">Free-threaded Python (no GIL)</h2>
+<ul>
+<li><strong>PEP 703</strong> made the GIL optional. Python 3.13 shipped an experimental free-threaded build (<code>python3.13t</code>); in 3.14 it became an officially supported (still optional) build (PEP 779).</li>
+<li>How it stays safe without a GIL: <strong>biased reference counting</strong> (cheap non-atomic updates for the owning thread, atomic for others), <strong>immortal objects</strong> (None, small ints never change refcount), <strong>mimalloc</strong> as a thread-safe allocator, and fine-grained per-object locks for dicts and lists.</li>
+<li>Costs: single-threaded code runs somewhat slower than the default build, and C extensions must be rebuilt and declare support; otherwise the interpreter re-enables the GIL when they're imported.</li>
+<li>Check at runtime with <code>sys._is_gil_enabled()</code>.</li>
+<li><strong>Subinterpreters</strong> are a separate route: since 3.12 each subinterpreter can have its own GIL (PEP 684), and 3.14 added <code>concurrent.interpreters</code> (PEP 734) to use them from Python.</li>
+</ul>
+
+<h2 id="compare">How runtimes compare</h2>
+<div class="tbl"><table>
+<thead><tr><th>Runtime</th><th>Concurrency model</th><th>CPU parallelism</th><th>What blocks everything</th></tr></thead>
+<tbody>
+<tr><td>Node.js</td><td>Single-threaded event loop + libuv pool</td><td>Processes, worker_threads</td><td>Any long synchronous callback</td></tr>
+<tr><td>Python asyncio</td><td>Single-threaded event loop, coroutines</td><td>Processes (or free-threaded build)</td><td>Blocking calls inside <code>async def</code></td></tr>
+<tr><td>Python threads</td><td>OS threads, GIL serializes bytecode</td><td>Only where the GIL is released</td><td>Lock contention, CPU-bound threads</td></tr>
+<tr><td>Go</td><td>Goroutines (M:N scheduler, ~2 KB starting stacks)</td><td>Yes, all cores (GOMAXPROCS)</td><td>Rarely; scheduler is preemptive</td></tr>
+<tr><td>Java 21+</td><td>Virtual threads on carrier threads</td><td>Yes</td><td>Pinning (synchronized blocks, native calls) in older JDKs</td></tr>
+</tbody></table></div>
+
+<h2 id="trade">Failure modes in production</h2>
+<ul>
+<li><strong>Blocking the loop</strong>: synchronous crypto, <code>JSON.parse</code> of a 50 MB body, a sync file read in a request handler, catastrophic regex backtracking (ReDoS). Symptom: p99 latency spikes across all endpoints at once while CPU sits at 100% on one core.</li>
+<li><strong>Thread pool saturation</strong> in Node: fs and dns.lookup queue behind slow jobs.</li>
+<li><strong>Unbounded concurrency</strong>: <code>Promise.all</code> or <code>gather</code> over thousands of calls exhausts sockets, DB connections or downstream rate limits.</li>
+<li><strong>Missing await</strong>: the call "runs" but errors are lost and ordering breaks. In Node 15+, an unhandled promise rejection crashes the process by default.</li>
+<li><strong>Sync drivers in async frameworks</strong>: a sync DB driver inside an <code>async def</code> FastAPI route serializes the whole service.</li>
+<li><strong>Python threads for CPU work</strong>: adding threads makes it slower due to GIL contention.</li>
+<li><strong>Memory</strong>: closures held by long-lived listeners or caches leak; event-loop servers are long-running, so small leaks compound.</li>
+</ul>
+
+<h2 id="code">Runnable code</h2>
+<h3>Node.js: ordering, blocking and the thread pool</h3>
+<p>Run with <code>node event_loop_order.js</code> (no dependencies).</p>
+<button class="copy" id="cp1" type="button">Copy</button>
+<pre id="src1"><code>// Node.js event loop ordering: run with `node event_loop_order.js`
+const fs = require(&#x27;fs&#x27;);
+const log = [];
+const t0 = process.hrtime.bigint();
+const ms = () =&gt; Number(process.hrtime.bigint() - t0) / 1e6;
+
+console.log(&#x27;1. sync: script start&#x27;);
+setTimeout(() =&gt; console.log(&#x27;6. timers phase: setTimeout 0&#x27;), 0);
+setImmediate(() =&gt; console.log(&#x27;7. check phase: setImmediate&#x27;));
+Promise.resolve().then(() =&gt; console.log(&#x27;4. microtask: promise.then&#x27;));
+process.nextTick(() =&gt; console.log(&#x27;3. nextTick queue (runs before promise microtasks)&#x27;));
+queueMicrotask(() =&gt; console.log(&#x27;5. microtask: queueMicrotask&#x27;));
+
+fs.readFile(__filename, () =&gt; {
+  // Inside an I/O callback (poll phase), setImmediate always beats setTimeout(0)
+  setTimeout(() =&gt; console.log(&#x27;9. after I/O: setTimeout 0&#x27;), 0);
+  setImmediate(() =&gt; console.log(&#x27;8. after I/O: setImmediate (check phase comes next)&#x27;));
+});
+console.log(&#x27;2. sync: script end&#x27;);
+
+// Blocking the loop: a timer due in 10 ms fires late because the main thread is busy
+setTimeout(() =&gt; {
+  const due = ms();
+  setTimeout(() =&gt; console.log(`10. timer due at +10ms fired at +${(ms() - due).toFixed(0)}ms (blocked by 200ms of sync work)`), 10);
+  const end = Date.now() + 200; while (Date.now() &lt; end) {}   // simulate CPU-bound work on the main thread
+}, 50);
+
+// The libuv threadpool (default 4 threads): 8 pbkdf2 jobs finish in two waves
+const crypto = require(&#x27;crypto&#x27;);
+setTimeout(() =&gt; {
+  const start = Date.now(); const done = [];
+  for (let i = 0; i &lt; 8; i++) crypto.pbkdf2(&#x27;pw&#x27;, &#x27;salt&#x27;, 200000, 64, &#x27;sha512&#x27;, () =&gt; {
+    done.push(Date.now() - start);
+    if (done.length === 8) console.log(`11. 8 pbkdf2 jobs on UV_THREADPOOL_SIZE=${process.env.UV_THREADPOOL_SIZE || 4}: finish times (ms) ${done.join(&#x27;, &#x27;)}`);
+  });
+}, 400);</code></pre>
+<p>Output (verified on Node 22):</p>
+<pre><code>1. sync: script start
+2. sync: script end
+3. nextTick queue (runs before promise microtasks)
+4. microtask: promise.then
+5. microtask: queueMicrotask
+6. timers phase: setTimeout 0
+7. check phase: setImmediate
+8. after I/O: setImmediate (check phase comes next)
+9. after I/O: setTimeout 0
+10. timer due at +10ms fired at +200ms (blocked by 200ms of sync work)
+11. 8 pbkdf2 jobs on UV_THREADPOOL_SIZE=4: finish times (ms) 65, 65, 66, 66, 118, 118, 119, 119</code></pre>
+<p>Lines 6 and 7 can swap between runs (the main-module race described above); lines 8 and 9 never do. Try <code>UV_THREADPOOL_SIZE=8 node event_loop_order.js</code> and the pbkdf2 jobs finish in one wave.</p>
+<h3>Python: GIL, a toy event loop, blocking asyncio</h3>
+<button class="copy" id="cp2" type="button">Copy</button>
+<pre id="src2"><code>&quot;&quot;&quot;Python concurrency internals: the GIL, a toy event loop built on generators
+and selectors, and what happens when you block asyncio. Stdlib only.&quot;&quot;&quot;
+import asyncio, selectors, socket, sys, threading, time
+from concurrent.futures import ProcessPoolExecutor
+
+def cpu(n=20_000_000):
+    s = 0
+    for i in range(n): s += i * i
+    return s
+
+def bench_gil():
+    t = time.perf_counter(); cpu(); cpu(); serial = time.perf_counter() - t
+    t = time.perf_counter()
+    th = [threading.Thread(target=cpu) for _ in range(2)]
+    [x.start() for x in th]; [x.join() for x in th]
+    threaded = time.perf_counter() - t
+    t = time.perf_counter()
+    with ProcessPoolExecutor(2) as ex: list(ex.map(cpu, [20_000_000] * 2))
+    procs = time.perf_counter() - t
+    gil = getattr(sys, &quot;_is_gil_enabled&quot;, lambda: True)()
+    print(f&quot;GIL enabled: {gil}; switch interval: {sys.getswitchinterval() * 1000:.0f} ms&quot;)
+    print(f&quot;2x CPU task  serial {serial:.2f}s | 2 threads {threaded:.2f}s | 2 processes {procs:.2f}s&quot;)
+
+# ---- A toy event loop: generators as coroutines + a selector, the core idea behind asyncio ----
+class Loop:
+    def __init__(self): self.ready, self.sel = [], selectors.DefaultSelector()
+    def spawn(self, gen): self.ready.append((gen, None))
+    def run(self):
+        while self.ready or self.sel.get_map():
+            if not self.ready:                                  # nothing runnable: block in the OS until I/O is ready
+                for key, _ in self.sel.select():
+                    self.sel.unregister(key.fileobj); self.ready.append((key.data, None))
+            gen, val = self.ready.pop(0)
+            try:
+                op, sock = gen.send(val)                         # coroutine yields what it is waiting for
+                self.sel.register(sock, selectors.EVENT_READ if op == &quot;read&quot; else selectors.EVENT_WRITE, gen)
+            except StopIteration:
+                pass
+
+def echo_pair(loop, name, msg):
+    a, b = socket.socketpair(); a.setblocking(False); b.setblocking(False)
+    def writer():
+        yield (&quot;write&quot;, a); a.send(msg.encode())
+    def reader():
+        yield (&quot;read&quot;, b); print(f&quot;toy loop: {name} received {b.recv(100).decode()!r}&quot;)
+        a.close(); b.close()
+    loop.spawn(reader()); loop.spawn(writer())
+
+# ---- asyncio: a blocking call freezes every task; offloading it keeps the loop responsive ----
+async def heartbeat(stamps, stop):
+    while not stop.is_set():
+        stamps.append(time.perf_counter()); await asyncio.sleep(0.01)
+
+async def measure(blocking):
+    stamps, stop = [], asyncio.Event()
+    hb = asyncio.create_task(heartbeat(stamps, stop))
+    await asyncio.sleep(0.05)
+    if blocking: time.sleep(0.3)                                 # blocks the event loop thread
+    else: await asyncio.to_thread(time.sleep, 0.3)               # runs in a worker thread
+    await asyncio.sleep(0.05); stop.set(); await hb
+    gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+    return max(gaps) * 1000
+
+if __name__ == &quot;__main__&quot;:
+    bench_gil()
+    loop = Loop()
+    for i, m in enumerate([&quot;ping&quot;, &quot;pong&quot;, &quot;hello&quot;]): echo_pair(loop, f&quot;pair{i}&quot;, m)
+    loop.run()
+    print(f&quot;asyncio heartbeat worst gap with time.sleep(0.3) inside a task: {asyncio.run(measure(True)):.0f} ms&quot;)
+    print(f&quot;asyncio heartbeat worst gap with asyncio.to_thread(...):        {asyncio.run(measure(False)):.0f} ms&quot;)</code></pre>
+<p>Output (verified on CPython with the GIL; exact timings vary by machine):</p>
+<pre><code>GIL enabled: True; switch interval: 5 ms
+2x CPU task  serial 1.28s | 2 threads 1.23s | 2 processes 0.74s
+toy loop: pair0 received 'ping'
+toy loop: pair1 received 'pong'
+toy loop: pair2 received 'hello'
+asyncio heartbeat worst gap with time.sleep(0.3) inside a task: 312 ms
+asyncio heartbeat worst gap with asyncio.to_thread(...):        11 ms</code></pre>
+<p>On a free-threaded build (<code>python3.14t</code>), the two-thread time should drop toward the process time.</p>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Answer out loud first. Levels: junior, mid, senior, staff.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Node is single-threaded."</strong> Your JavaScript is; libuv's pool and V8's helper threads aren't.</li>
+<li><strong>"async makes code run in parallel."</strong> It interleaves waiting; CPU work still runs one callback at a time.</li>
+<li><strong>"setTimeout(fn, 0) runs immediately."</strong> It runs in a later timers phase, after the current script and all microtasks, and at least 1 ms later.</li>
+<li><strong>"setImmediate always runs after setTimeout(0)."</strong> Only non-deterministic in the main module; inside an I/O callback setImmediate always wins.</li>
+<li><strong>"All async I/O in Node uses the thread pool."</strong> Network I/O uses epoll/kqueue/IOCP; fs, dns.lookup, crypto and zlib use the pool.</li>
+<li><strong>"The GIL makes Python code thread-safe."</strong> It protects interpreter internals, not your read-modify-write sequences.</li>
+<li><strong>"Python threads are useless."</strong> They're fine for I/O-bound work because blocking I/O releases the GIL.</li>
+<li><strong>"asyncio is faster than threads."</strong> It's cheaper per connection and avoids switching overhead, but one blocking call stalls everything.</li>
+<li><strong>"Free-threaded Python is just faster."</strong> Multi-threaded CPU code can scale; single-threaded code is slightly slower, and extensions must support it.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+<h3>Hands-on exercises</h3>
+<ol>
+<li><strong>Measure loop lag.</strong> Write a small Node HTTP server with one endpoint that does 100 ms of synchronous work. Load it with <code>autocannon</code> while recording <code>monitorEventLoopDelay()</code>, then move the work into a <code>worker_threads</code> pool and compare p99 latency.</li>
+<li><strong>Extend the toy loop.</strong> Add <code>sleep(seconds)</code> support to the Python toy loop using a heap of timers and the <code>timeout</code> argument to <code>select()</code>, the way real loops compute how long they can block.</li>
+<li><strong>GIL experiment.</strong> Run the Python benchmark under a free-threaded build (<code>uv python install 3.14t</code>) and with <code>sys.setswitchinterval(0.0005)</code> on the default build. Record the thread and process timings and explain the differences.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Node.js docs, <a href="https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick">The Node.js Event Loop, Timers, and process.nextTick()</a> and <a href="https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop">Don't Block the Event Loop</a></li>
+<li><a href="https://docs.libuv.org/en/v1.x/design.html">libuv design overview</a> and thread pool docs</li>
+<li>Jake Archibald, <a href="https://jakearchibald.com/2015/tasks-microtasks-queues-and-schedules/">Tasks, microtasks, queues and schedules</a></li>
+<li>Python docs, <a href="https://docs.python.org/3/howto/free-threading-python.html">Python support for free threading</a>; <a href="https://peps.python.org/pep-0703/">PEP 703</a> and PEP 779</li>
+<li>David Beazley, Understanding the Python GIL (PyCon 2010) and <a href="https://www.youtube.com/watch?v=MCs5OvhV9S4">Python Concurrency From the Ground Up</a> (PyCon 2015)</li>
+<li>Python docs, <a href="https://docs.python.org/3/library/asyncio-dev.html">Developing with asyncio</a> (debug mode, blocking calls)</li>
+<li>Dan Kegel, <a href="http://www.kegel.com/c10k.html">The C10K problem</a></li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const SRC=["console.log('A');","setTimeout(() => console.log('E'), 0);","setImmediate(() => console.log('F'));","Promise.resolve().then(() => console.log('D'));","process.nextTick(() => console.log('C'));","console.log('B');"];
+// each step: [phase text, highlighted line or -1, output or null, queue state after]
+const S=[
+["Main script runs synchronously on the call stack.",0,"A",{stack:["main"],tick:[],micro:[],timer:[],check:[]}],
+["setTimeout registers a timer: it goes to the timers phase, not the stack.",1,null,{stack:["main"],tick:[],micro:[],timer:["E"],check:[]}],
+["setImmediate queues a callback for the check phase.",2,null,{stack:["main"],tick:[],micro:[],timer:["E"],check:["F"]}],
+["The promise is already resolved, so its .then goes to the microtask queue.",3,null,{stack:["main"],tick:[],micro:["D"],timer:["E"],check:["F"]}],
+["nextTick goes to Node's own nextTick queue.",4,null,{stack:["main"],tick:["C"],micro:["D"],timer:["E"],check:["F"]}],
+["Still synchronous: B prints before anything queued.",5,"B",{stack:["main"],tick:["C"],micro:["D"],timer:["E"],check:["F"]}],
+["Script finished. Drain the nextTick queue first.",-1,"C",{stack:["C"],tick:[],micro:["D"],timer:["E"],check:["F"]}],
+["Then drain promise microtasks.",-1,"D",{stack:["D"],tick:[],micro:[],timer:["E"],check:["F"]}],
+["Loop starts. Timers phase: the 1 ms threshold has passed, so E runs. (In the main module this race can occasionally go the other way.)",-1,"E",{stack:["E"],tick:[],micro:[],timer:[],check:["F"]}],
+["Poll phase finds no I/O; check phase runs setImmediate.",-1,"F",{stack:["F"],tick:[],micro:[],timer:[],check:[]}],
+["Nothing left to keep the loop alive: the process exits.",-1,null,{stack:[],tick:[],micro:[],timer:[],check:[]}]
+];
+let i=0,out=[];
+function chips(id,arr,run){$(id).innerHTML=arr.map(x=>'<span class="chip'+(run?' run':'')+'">'+x+'</span>').join("")}
+function render(){const st=i>0?S[i-1]:null;const hl=st?st[1]:-1;
+ $("srcv").innerHTML=SRC.map((l,k)=>{const e=l.replace(/&/g,"&amp;").replace(/</g,"&lt;");return k===hl?'<span class="hl">'+e+'</span>':e}).join("\n");
+ $("ph").innerHTML=st?"<strong>Step "+i+"/"+S.length+":</strong> "+st[0]:"Press Step to run the script.";
+ const q=st?st[3]:{stack:[],tick:[],micro:[],timer:[],check:[]};
+ chips("q-stack",q.stack,true);chips("q-tick",q.tick);chips("q-micro",q.micro);chips("q-timer",q.timer);chips("q-check",q.check);
+ $("outv").textContent=out.length?"stdout:\n"+out.join("\n"):"stdout: (nothing yet)";$("step").disabled=i>=S.length}
+$("step").addEventListener("click",()=>{if(i<S.length){if(S[i][2])out.push(S[i][2]);i++;render()}});
+$("rs").addEventListener("click",()=>{i=0;out=[];render()});render();
+
+function cp(b,p){$(b).addEventListener("click",()=>{const t=$(p).innerText;navigator.clipboard.writeText(t).then(()=>{$(b).textContent="Copied"},()=>{const r=document.createRange();r.selectNodeContents($(p));const s=getSelection();s.removeAllRanges();s.addRange(r);$(b).textContent="Selected"})})}
+cp("cp1","src1");cp("cp2","src2");
+
+const G=[
+["Junior","How can Node handle thousands of connections on one thread?","Network I/O is non-blocking: libuv asks the OS (epoll/kqueue/IOCP) which sockets are ready and only runs callbacks for those. The thread never sits waiting on one connection, so as long as callbacks are short it can serve many clients."],
+["Junior","What's the difference between concurrency and parallelism?","Concurrency is having many tasks in progress and interleaving them; parallelism is executing several at the same instant on different cores. An event loop gives concurrency on one core; threads or processes on multiple cores give parallelism."],
+["Junior","What does the GIL do?","It's a mutex in CPython that lets only one thread execute Python bytecode at a time, protecting the interpreter's internals (like reference counts). CPU-bound Python threads therefore don't run in parallel."],
+["Junior","When would you use threads vs processes vs asyncio in Python?","asyncio for many concurrent network I/O operations with async libraries; threads for I/O with blocking libraries or a small number of concurrent tasks; processes (or native code) for CPU-bound work."],
+["Mid","Order the output: setTimeout 0, setImmediate, Promise.then, nextTick, sync log.","Sync log first, then nextTick, then the promise callback, then setTimeout and setImmediate, whose order in the main module isn't guaranteed. Inside an I/O callback, setImmediate comes before setTimeout 0."],
+["Mid","What uses the libuv thread pool and why does it matter?","fs operations, dns.lookup, async crypto (pbkdf2, scrypt, randomBytes) and zlib. The pool has 4 threads by default, so slow jobs of one kind can delay unrelated ones; tune UV_THREADPOOL_SIZE or avoid pool-heavy calls on hot paths."],
+["Mid","Your Node API's p99 jumps for all endpoints when one report endpoint is hit. Why?","That endpoint does long synchronous work (big JSON, CPU loops, sync crypto, a slow regex), blocking the event loop so every other request waits. Confirm with event-loop delay metrics or a CPU profile; move the work to worker_threads, a queue, or chunk it."],
+["Mid","Does the GIL make counter += 1 safe across threads?","No. It's a load, add and store across several bytecodes, and the interpreter can switch threads between them. Use a Lock or an atomic structure."],
+["Mid","What happens if you call requests.get inside an async def FastAPI endpoint?","It blocks the event loop thread, so every other request on that worker stalls for the duration. Use an async client (httpx.AsyncClient), declare the endpoint with def so it runs in the thread pool, or wrap the call in asyncio.to_thread."],
+["Senior","How do microtasks relate to the Node loop phases, and what changed in Node 11?","nextTick and promise microtask queues are drained after the main script and after each callback. Since Node 11 that includes between individual timers and immediates (previously only between phases), matching browsers."],
+["Senior","How can you starve the event loop without any I/O-blocking call?","A recursive process.nextTick or an endless chain of resolved promises keeps the microtask queues non-empty, so the loop never reaches the poll phase and I/O callbacks never run."],
+["Senior","How does asyncio work under the hood?","Coroutines suspend at await; Tasks wrap them and are resumed by the loop when their awaited Future completes. The loop runs ready callbacks, computes the next timer deadline, then blocks in selector.select (epoll/kqueue) for at most that long, and schedules callbacks for ready file descriptors."],
+["Senior","Why can't Python just remove the GIL easily?","Reference counting, the memory allocator, and many built-in structures assume a single thread, and many C extensions rely on the GIL for safety. Removing it needs atomic or biased refcounting, a thread-safe allocator, per-object locking, and extension updates, without slowing single-threaded code too much: PEP 703's work."],
+["Staff","How would you scale a CPU-heavy Node service?","Keep the loop for I/O and orchestration; move CPU work to a worker_threads pool or separate services; run one process per core behind a load balancer; set concurrency limits and backpressure; monitor event-loop delay, GC pauses and pool queue depth; consider native addons or another language for hot paths."],
+["Staff","When does free-threaded Python help and what would you check before adopting it?","It helps CPU-bound multi-threaded Python code and shared-memory workloads where multiprocessing's pickling costs too much. Check that all C extensions support it (otherwise the GIL is re-enabled), measure single-threaded slowdown, audit code for races previously hidden by the GIL, and benchmark real workloads."],
+["Staff","Compare goroutines, Java virtual threads and async/await.","Goroutines and virtual threads keep a blocking programming model while the runtime multiplexes many lightweight threads onto few OS threads, with preemption (Go) or yield points (Java). async/await makes suspension points explicit and colours functions; it's single-threaded per loop unless combined with workers. Trade-offs: readability, ecosystem compatibility and how blocking calls are handled."],
+["Staff","Design backpressure for a service that fans out to 50 downstream calls per request.","Bound in-flight work per request and globally (semaphores, connection pools), set timeouts and cancellation that propagate, shed or queue load when limits are hit, use circuit breakers, and watch queue depth and loop lag. Avoid unbounded Promise.all or gather."],
+["Staff","An asyncio service leaks memory and some background jobs silently stop. What do you suspect?","Fire-and-forget tasks without references (they can be garbage-collected) or exceptions in tasks that are never awaited, so errors are only logged at shutdown. Keep tasks in a set and remove them in a done-callback, or use TaskGroup; add exception handlers; inspect with debug mode and asyncio.all_tasks()."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["In Node, which runs first after the main script finishes?",["setTimeout 0","Promise.then","process.nextTick","setImmediate"],2,"nextTick queue drains before promise microtasks."],
+["Inside an fs.readFile callback, which runs first?",["setTimeout(fn, 0)","setImmediate(fn)","Depends on the OS","They run together"],1,"Check phase comes right after poll."],
+["Default libuv thread pool size?",["1","4","8","Number of CPU cores"],1,"Change with UV_THREADPOOL_SIZE."],
+["Which of these does NOT use the libuv thread pool?",["fs.readFile","dns.lookup","crypto.pbkdf2","Reading from a TCP socket"],3,"Sockets use epoll/kqueue/IOCP."],
+["Two CPU-bound Python threads on standard CPython run…",["About 2x faster than serial","About as fast as serial or slower","Only on separate cores","Without the GIL"],1,"Only one thread runs bytecode at a time."],
+["The GIL is released when a thread…",["Increments a counter","Waits on a socket read","Creates a list","Calls len()"],1,"Blocking I/O releases it."],
+["Calling time.sleep(1) inside an async def coroutine…",["Pauses only that coroutine","Blocks the whole event loop for 1 s","Is converted to await asyncio.sleep","Raises an error"],1,"Use await asyncio.sleep or to_thread."],
+["CPython's default thread switch interval is…",["1 ms","5 ms","10 ms","100 ms"],1,"sys.getswitchinterval() = 0.005."],
+["Free-threaded CPython first became officially supported (not experimental) in…",["3.12","3.13","3.14","It's still experimental"],2,"PEP 779; 3.13 was experimental."],
+["Best fix for a Node endpoint doing 300 ms of CPU work per request?",["Increase UV_THREADPOOL_SIZE","Use worker_threads or a job queue","Wrap it in a Promise","Use setImmediate"],1,"A Promise doesn't move work off the main thread."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let s=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)s++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=s+" / "+Q.length;});
+}
+</script>
+</body>
+</html>

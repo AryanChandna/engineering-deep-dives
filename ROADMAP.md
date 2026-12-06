@@ -2,7 +2,6 @@
 
 Upcoming deep dives, in the order they will be published (a deliberately mixed order: systems, AI/ML, DSA, design and more).
 
-- [ ] Node.js event loop & libuv internals; Python GIL, asyncio, free-threading
 - [ ] Concurrency: locks, lock-free, memory models, deadlocks
 - [ ] Engineering leadership skills: estimation, design docs, incident postmortems, influencing without authority
 - [ ] DSA: Graphs I - BFS/DFS, topological sort, cycle detection, union-find
