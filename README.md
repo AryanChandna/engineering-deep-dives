@@ -26,6 +26,7 @@ Browse the lessons at **https://aryanchandna.github.io/engineering-deep-dives/**
 | 3 | [How search engines work](lessons/search-engines/index.html): inverted indexes, BM25, top-k with WAND, Lucene segments, learning to rank, hybrid retrieval | Search and retrieval | [`search_engine.py`](lessons/search-engines/code/search_engine.py) (stdlib) |
 | 4 | [CRDTs and collaborative editing](lessons/crdts-collaborative-editing/index.html): OT vs CRDTs, counters, OR-Sets, sequence CRDTs (RGA, YATA, Fugue), clocks, tombstones, how Google Docs and Figma do it | Distributed systems | [`crdt.py`](lessons/crdts-collaborative-editing/code/crdt.py) (stdlib) |
 | 5 | [Event loops, libuv and the GIL](lessons/event-loops-and-the-gil/index.html): Node's event loop phases, microtasks, the libuv thread pool, the Python GIL, asyncio internals, free-threaded Python | Runtimes and concurrency | [`event_loop_order.js`](lessons/event-loops-and-the-gil/code/event_loop_order.js), [`gil_asyncio.py`](lessons/event-loops-and-the-gil/code/gil_asyncio.py) |
+| 6 | [Locks, deadlocks, lock-free code and memory models](lessons/locks-and-memory-models/index.html): races, mutexes, condition variables, Coffman conditions, CAS and ABA, acquire/release, x86-TSO vs ARM | Concurrency | [`concurrency.py`](lessons/locks-and-memory-models/code/concurrency.py), [`store_buffer.c`](lessons/locks-and-memory-models/code/store_buffer.c) |
 
 New lessons are added regularly. See [ROADMAP.md](ROADMAP.md) for what's coming.
 
@@ -39,6 +40,8 @@ python3 lessons/search-engines/code/search_engine.py
 python3 lessons/crdts-collaborative-editing/code/crdt.py
 node lessons/event-loops-and-the-gil/code/event_loop_order.js
 python3 lessons/event-loops-and-the-gil/code/gil_asyncio.py
+python3 lessons/locks-and-memory-models/code/concurrency.py
+cc -O2 -pthread lessons/locks-and-memory-models/code/store_buffer.c -o sb && ./sb
 ```
 
 ## Contributing

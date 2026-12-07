@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Locks and Memory Models</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: the scheduler's choice of interleaving, made visible
+   PICTURE: a two-thread stepper at the top where the reader causes a lost update, then prevents it with a lock
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer for the current instruction; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams and tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+
+<style>
+.sim{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:600px){.sim{grid-template-columns:1fr}}
+.th{border:1px solid var(--rule);border-radius:8px;padding:10px 12px;background:var(--bg)}
+.th h4{margin:0 0 6px;font-size:14px;font-weight:600}
+.th ol{margin:0;padding-left:20px;font:13px/1.7 "Geist Mono",monospace}
+.th li.cur{background:var(--or-soft);border-radius:4px}
+.th li.done{color:var(--mute)}
+.mem{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0;font:14px "Geist Mono",monospace}
+.mem span{border:1px solid var(--rule);border-radius:6px;padding:4px 10px;background:var(--paper)}
+.ctl2{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.ctl2 button.alt{background:transparent;color:var(--ink);border:1px solid var(--rule)}
+#verdict{font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · concurrency · 7 Dec 2026</div>
+<h1>Locks, deadlocks, lock-free code and memory models</h1>
+<p class="lede">Why <code>count++</code> loses updates, how mutexes and condition variables work, how deadlocks form and how to prevent them, what compare-and-swap buys you (and the ABA problem it brings), and why your CPU is allowed to reorder memory operations. Includes a C program that catches an Apple Silicon or x86 core reordering memory in the act.</p>
+</header>
+
+<div class="play" aria-label="Interleaving simulator">
+<div class="sim">
+<div class="th"><h4>Thread 1: count++</h4><ol id="t1"></ol></div>
+<div class="th"><h4>Thread 2: count++</h4><ol id="t2"></ol></div>
+</div>
+<div class="mem"><span>count = <b id="mc">0</b></span><span>T1 register = <b id="r1">-</b></span><span>T2 register = <b id="r2">-</b></span></div>
+<div class="ctl2">
+<button id="s1" type="button">Step T1</button><button id="s2" type="button">Step T2</button>
+<button id="lk" class="alt" type="button" aria-pressed="false">Use a lock: off</button>
+<button id="rst" class="alt" type="button">Reset</button>
+<span id="verdict" aria-live="polite"></span>
+</div>
+</div>
+<p style="font-size:13px;color:var(--mute);margin-top:0">You are the scheduler. <code>count++</code> is really load, add, store. Step T1 once, then T2 three times, then T1 twice: both threads incremented, but count ends at 1. Turn the lock on and the bad interleaving becomes impossible.</p>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#race">Races</a><a href="#locks">Locks</a><a href="#cond">Coordination</a><a href="#dead">Deadlock</a><a href="#lf">Lock-free</a><a href="#aba">ABA</a><a href="#mm">Memory models</a><a href="#perf">Performance</a><a href="#trade">Trade-offs</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>Concurrency bugs are the hardest bugs in production: they depend on timing, vanish under a debugger, and show up only at scale. Interviewers use them to separate people who've written concurrent code from people who've read about it.</p>
+<div class="note"><strong>The mental model:</strong> every shared variable is touched by a sequence of tiny steps, and the scheduler can interleave threads between any two of them. A program is correct only if <em>every</em> interleaving is acceptable. Synchronization (locks, atomics, queues) exists to rule out the interleavings you can't accept, and memory models define what "interleaving" even means once CPUs and compilers reorder your code.</div>
+<p>Three questions to ask about any shared state: <strong>who can read it, who can write it, and what ordering do readers rely on?</strong> If the answer to the second is "more than one thread", you need a plan.</p>
+
+<h2 id="race">Races: data races vs race conditions</h2>
+<ul>
+<li>A <strong>data race</strong> (language-lawyer definition): two threads access the same memory location concurrently, at least one writes, and they aren't ordered by synchronization. In C and C++ a data race is undefined behaviour; in Java it's defined but surprising; Go's race detector flags it.</li>
+<li>A <strong>race condition</strong> is a logic bug where the outcome depends on timing. You can have race conditions with no data race, for example check-then-act: <code>if (!map.containsKey(k)) map.put(k, v)</code> on a thread-safe map is still racy as a whole.</li>
+<li><strong>Lost update</strong>: two threads read 5, both write 6. That's the simulator above, and the lesson code loses about 70% of 20,000 deposits.</li>
+<li>The fix is <strong>atomicity</strong> (make the read-modify-write indivisible: a lock or an atomic instruction) plus <strong>visibility</strong> (make sure other threads see the new value).</li>
+</ul>
+
+<h2 id="locks">How locks work</h2>
+<ul>
+<li>A <strong>mutex</strong> guarantees mutual exclusion around a critical section, and the unlock → lock pair also creates a <strong>happens-before</strong> edge: everything written before unlock is visible after the next lock.</li>
+<li><strong>Spinlock</strong>: loop on an atomic compare-and-swap until you get the lock. Great for very short critical sections on multicore; terrible if the holder gets descheduled.</li>
+<li><strong>Futex-based mutex</strong> (Linux): uncontended lock and unlock are a single atomic instruction in user space (tens of nanoseconds); only under contention does the thread make a syscall to sleep in the kernel. Most real mutexes spin briefly, then park.</li>
+<li><strong>Reentrant</strong> locks can be re-acquired by the thread holding them (Java's <code>synchronized</code>, Python's <code>RLock</code>); plain mutexes deadlock if you do that.</li>
+<li><strong>Read-write locks</strong> allow many readers or one writer. They help only when reads dominate and critical sections are long; for short sections the bookkeeping costs more than a plain mutex, and writer starvation is a risk.</li>
+<li><strong>Fairness</strong>: fair locks hand off in FIFO order (predictable, slower); unfair locks let a running thread barge in (higher throughput, possible starvation).</li>
+</ul>
+
+<h2 id="cond">Coordination: condition variables, semaphores, queues</h2>
+<ul>
+<li>A <strong>condition variable</strong> lets a thread sleep until some predicate becomes true, atomically releasing the mutex while it waits. Always wait in a <strong>while loop</strong> that re-checks the predicate, because of spurious wakeups and because another thread may have consumed the state first.</li>
+<li>A <strong>semaphore</strong> is a counter of permits: bound concurrency (at most 10 DB calls in flight) or signal between threads.</li>
+<li>A <strong>bounded blocking queue</strong> (producer-consumer) is usually the best tool: it encapsulates the locking, gives backpressure, and keeps threads from sharing mutable state at all. "Share memory by communicating" (Go channels, actors) avoids most of this lesson's bugs.</li>
+<li><strong>Lost wakeup</strong>: checking the condition and then waiting without holding the lock lets a signal slip in between, and the waiter sleeps forever.</li>
+</ul>
+
+<h2 id="dead">Deadlock, livelock and starvation</h2>
+<figure class="fig">
+<svg viewBox="0 0 620 220" role="img" aria-label="Wait-for cycle: thread 1 holds lock A and waits for lock B, thread 2 holds lock B and waits for lock A">
+<style>.t{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.l{fill:var(--or-soft);stroke:var(--or);stroke-width:1.5}.tt{fill:var(--ink);font:600 14px Geist,sans-serif}.ts{fill:var(--mute);font:12px "Geist Mono",monospace}.h{stroke:var(--ink);stroke-width:2;fill:none}.w{stroke:var(--or);stroke-width:2;fill:none;stroke-dasharray:6 4}</style>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker><marker id="aw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--or)"/></marker></defs>
+<rect class="t" x="40" y="30" width="130" height="50" rx="10"/><text class="tt" x="70" y="61">Thread 1</text>
+<rect class="t" x="450" y="140" width="130" height="50" rx="10"/><text class="tt" x="480" y="171">Thread 2</text>
+<rect class="l" x="450" y="30" width="130" height="50" rx="10"/><text class="tt" x="487" y="61">Lock A</text>
+<rect class="l" x="40" y="140" width="130" height="50" rx="10"/><text class="tt" x="77" y="171">Lock B</text>
+<path class="h" d="M446 55H174" marker-end="url(#ah)"/><text class="ts" x="250" y="46">A held by T1</text>
+<path class="w" d="M105 80V136" marker-end="url(#aw)"/><text class="ts" x="114" y="114">T1 waits for B</text>
+<path class="h" d="M174 165H446" marker-end="url(#ah)"/><text class="ts" x="250" y="158">B held by T2</text>
+<path class="w" d="M515 140V84" marker-end="url(#aw)"/><text class="ts" x="380" y="114">T2 waits for A</text>
+</svg>
+<figcaption>A cycle in the wait-for graph is a deadlock. Neither thread can make progress, and nothing will time out unless you asked for a timeout.</figcaption>
+</figure>
+<p>Deadlock needs all four <strong>Coffman conditions</strong> (1971). Break any one and deadlock is impossible:</p>
+<div class="tbl"><table>
+<thead><tr><th>Condition</th><th>Meaning</th><th>How to break it</th></tr></thead>
+<tbody>
+<tr><td>Mutual exclusion</td><td>Resources can't be shared</td><td>Lock-free or immutable data</td></tr>
+<tr><td>Hold and wait</td><td>Holding one lock while waiting for another</td><td>Acquire everything at once, or release before waiting</td></tr>
+<tr><td>No preemption</td><td>Locks can't be taken away</td><td><code>tryLock</code> with timeout, then back off and retry</td></tr>
+<tr><td>Circular wait</td><td>A cycle of waiters</td><td><strong>Global lock ordering</strong> (e.g., always lock the lower account id first): the standard fix</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>Livelock</strong>: threads keep reacting to each other and retrying (two people stepping aside in a corridor forever). Fix with randomized backoff.</li>
+<li><strong>Starvation</strong>: a thread never gets the resource (unfair locks, reader-preferring RW locks, priority scheduling).</li>
+<li><strong>Priority inversion</strong>: a high-priority thread waits on a lock held by a low-priority one, which is preempted by medium-priority work. The Mars Pathfinder lander (1997) kept resetting because of exactly this; enabling <strong>priority inheritance</strong> on the mutex fixed it.</li>
+<li><strong>Detection</strong>: thread dumps (<code>jstack</code>, <code>py-spy dump</code>, gdb <code>thread apply all bt</code>) show who holds and who waits; databases detect cycles in their lock graph and abort a victim transaction.</li>
+</ul>
+
+<h2 id="lf">Lock-free programming and compare-and-swap</h2>
+<ul>
+<li><strong>Compare-and-swap (CAS)</strong>: atomically "if the value is still X, set it to Y; tell me whether it worked". On x86 it's <code>LOCK CMPXCHG</code>; ARM uses load-linked/store-conditional (<code>LDXR/STXR</code>) or the ARMv8.1 <code>CAS</code> instruction.</li>
+<li>Lock-free structures use a <strong>retry loop</strong>: read the current state, compute the new state, CAS it in, and retry if someone else got there first. The <strong>Treiber stack</strong> (1986) in the lesson code is the classic example.</li>
+<li><strong>Progress guarantees</strong>: <em>blocking</em> (a paused thread can stop everyone, e.g. one holding a lock), <em>lock-free</em> (some thread always makes progress), <em>wait-free</em> (every thread finishes in a bounded number of steps).</li>
+<li>Lock-free doesn't mean faster. Under heavy contention, CAS retry storms bounce the cache line between cores. Use it when you need progress guarantees, or for simple counters and pointers.</li>
+<li>Common building blocks: atomic counters (<code>AtomicLong</code>, <code>std::atomic</code>), <code>LongAdder</code>-style striped counters to reduce contention, the Michael-Scott lock-free queue (1996), and Java's <code>ConcurrentHashMap</code> (CAS for empty bins, a lock per bin otherwise).</li>
+</ul>
+
+<h2 id="aba">The ABA problem and memory reclamation</h2>
+<p>Thread 1 reads head = A and plans <code>CAS(head, A, A.next)</code> with A.next = B. Before its CAS, thread 2 pops A, pops B, and pushes A back. Head is A again, so thread 1's CAS succeeds and installs B, a node that's no longer in the stack (and might be freed memory). The lesson code reproduces this.</p>
+<ul>
+<li><strong>Tagged pointers</strong>: pair the pointer with a version counter and CAS both (double-width CAS); A-with-version-3 ≠ A-with-version-1.</li>
+<li><strong>Safe memory reclamation</strong>: <strong>hazard pointers</strong> (threads publish what they're reading so it isn't freed), <strong>epoch-based reclamation</strong> (free only after every thread has passed a grace period; Rust's crossbeam), or <strong>RCU</strong> in the Linux kernel.</li>
+<li>Garbage-collected languages mostly avoid the use-after-free half of ABA, because a node can't be reused while a thread still references it, but logical ABA on values remains.</li>
+</ul>
+
+<h2 id="mm">Memory models: why the CPU reorders your code</h2>
+<p>For speed, compilers reorder and cache values in registers, and CPUs use <strong>store buffers</strong>: a write sits in a per-core buffer before reaching the cache, so the core can keep going. Another core may not see it yet.</p>
+<figure class="fig">
+<svg viewBox="0 0 640 210" role="img" aria-label="Store buffering: each core's store sits in its own store buffer while its load reads the old value from shared cache">
+<style>.c2{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.sb{fill:var(--or-soft);stroke:var(--or);stroke-width:1.5}.ca{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}.ct{fill:var(--ink);font:600 13px Geist,sans-serif}.cs{fill:var(--mute);font:12px "Geist Mono",monospace}.ln2{stroke:var(--mute);stroke-width:1.4;fill:none}</style>
+<rect class="c2" x="30" y="16" width="230" height="56" rx="8"/><text class="ct" x="46" y="38">Core 1</text><text class="cs" x="46" y="58">x = 1; r1 = y</text>
+<rect class="c2" x="380" y="16" width="230" height="56" rx="8"/><text class="ct" x="396" y="38">Core 2</text><text class="cs" x="396" y="58">y = 1; r2 = x</text>
+<rect class="sb" x="30" y="92" width="230" height="40" rx="8"/><text class="cs" x="46" y="117">store buffer: x = 1 (pending)</text>
+<rect class="sb" x="380" y="92" width="230" height="40" rx="8"/><text class="cs" x="396" y="117">store buffer: y = 1 (pending)</text>
+<rect class="ca" x="160" y="156" width="320" height="42" rx="8"/><text class="cs" x="176" y="182">shared cache: x = 0, y = 0</text>
+<path class="ln2" d="M145 132L240 156"/><path class="ln2" d="M495 132L400 156"/>
+</svg>
+<figcaption>Each core's load reads the shared cache before the other core's store has drained, so r1 = 0 and r2 = 0, an outcome no simple interleaving can produce.</figcaption>
+</figure>
+<ul>
+<li><strong>Sequential consistency</strong> (Lamport, 1979): the result is as if all operations ran in some single interleaving that respects each thread's program order. Easy to reason about; no mainstream CPU gives it by default.</li>
+<li><strong>x86-TSO</strong>: fairly strong; only store→load reordering (store buffering) is visible.</li>
+<li><strong>ARM and POWER</strong>: weak; loads and stores can be reordered in more ways, so missing barriers bite more often. Code that "worked on x86" can break on Apple Silicon or AWS Graviton.</li>
+<li><strong>Language memory models</strong> (Java 5's JSR-133 in 2004, C++11 in 2011) define a <strong>happens-before</strong> relation. If every conflicting access is ordered by happens-before (locks, volatile/atomic accesses, thread start and join), the program behaves as if sequentially consistent: "data-race-free implies SC".</li>
+<li><strong>C++ / C11 orderings</strong>: <code>relaxed</code> (atomicity only, no ordering), <code>acquire</code>/<code>release</code> (a release store publishes everything before it to an acquire load that reads it: the message-passing pattern), <code>seq_cst</code> (the default; a single total order, costs a full barrier on stores on x86).</li>
+<li><strong>Java</strong>: <code>volatile</code> gives visibility and ordering (sequentially consistent for volatile accesses) but not atomicity of <code>count++</code>; use <code>AtomicInteger</code>. <code>synchronized</code> gives both.</li>
+<li><strong>Double-checked locking</strong> for lazy singletons was broken in Java before JSR-133, and is still broken without <code>volatile</code>: another thread can see the reference before the object's fields are initialized.</li>
+<li>The lesson's C program ran the store-buffering test 200,000 times on Apple Silicon: with relaxed atomics both reads returned 0 in 199,439 runs; with seq_cst, 0 runs.</li>
+</ul>
+
+<h2 id="perf">Performance realities</h2>
+<div class="tbl"><table>
+<thead><tr><th>Operation</th><th>Rough cost</th></tr></thead>
+<tbody>
+<tr><td>Uncontended mutex lock + unlock</td><td>~20–50 ns (one or two atomic instructions)</td></tr>
+<tr><td>Contended lock with a context switch</td><td>Microseconds (syscall plus scheduler)</td></tr>
+<tr><td>Atomic increment, uncontended</td><td>~5–20 ns</td></tr>
+<tr><td>Atomic increment, many cores hammering one cache line</td><td>Can drop to tens of millions per second in total, regardless of core count</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>False sharing</strong>: two unrelated variables on the same 64-byte cache line (128 bytes on Apple M-series) make cores invalidate each other's caches. Pad or align hot per-thread counters.</li>
+<li><strong>Amdahl's law</strong>: if 10% of the work is serialized behind a lock, the maximum speedup is 10x no matter how many cores you add.</li>
+<li><strong>Reduce sharing first</strong>: per-thread or per-shard data merged at the end (striped counters, partitioned maps) usually beats any clever lock.</li>
+</ul>
+
+<h2 id="trade">Trade-offs: which tool when</h2>
+<div class="tbl"><table>
+<thead><tr><th>Situation</th><th>Reach for</th></tr></thead>
+<tbody>
+<tr><td>Shared mutable state, moderate contention</td><td>A mutex around a small critical section</td></tr>
+<tr><td>Producer-consumer pipelines</td><td>Bounded blocking queue or channel</td></tr>
+<tr><td>Hot counters and statistics</td><td>Atomics or striped counters (LongAdder)</td></tr>
+<tr><td>Read-mostly config or routing table</td><td>Immutable snapshot swapped via an atomic reference (copy-on-write)</td></tr>
+<tr><td>Need progress even if threads stall (kernels, real-time)</td><td>Lock-free or wait-free structures from a vetted library</td></tr>
+<tr><td>Across processes or machines</td><td>Database row locks, optimistic version checks, leases; distributed locks need fencing tokens</td></tr>
+</tbody></table></div>
+<div class="note"><strong>Distributed footnote:</strong> a lock service lease can expire while a paused process still thinks it holds the lock (a GC pause, for example). Protect the resource with a <strong>fencing token</strong>, a monotonically increasing number that storage checks on every write. Kleppmann's critique of Redlock makes this argument.</div>
+
+<h2 id="code">Runnable code</h2>
+<h3>Python: lost updates, deadlock, lock-free stack and ABA</h3>
+<button class="copy" id="cp1" type="button">Copy</button>
+<pre id="src1"><code>&quot;&quot;&quot;Races, locks, deadlocks and lock-free CAS in Python. Stdlib only.&quot;&quot;&quot;
+import sys, threading, time
+
+# 1) A lost-update race: read-modify-write is not atomic, even with the GIL
+sys.setswitchinterval(1e-6)                      # switch threads very often to expose the race
+class Account:
+    def __init__(self): self.balance, self.lock = 0, threading.Lock()
+    def deposit_unsafe(self):
+        b = self.balance                         # read
+        time.sleep(0)                            # yield: any context switch here loses updates
+        self.balance = b + 1                     # write (another thread may have written in between)
+    def deposit_safe(self):
+        with self.lock: self.balance += 1
+
+def hammer(fn, n=4, each=5_000):
+    acct = Account(); m = getattr(acct, fn)
+    ts = [threading.Thread(target=lambda: [m() for _ in range(each)]) for _ in range(n)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    return acct.balance, n * each
+
+print(&quot;unsafe deposits: %d of %d (lost updates)&quot; % hammer(&quot;deposit_unsafe&quot;))
+print(&quot;locked deposits: %d of %d&quot; % hammer(&quot;deposit_safe&quot;))
+sys.setswitchinterval(0.005)
+
+# 2) Deadlock: two threads take the same two locks in opposite order
+a, b = threading.Lock(), threading.Lock()
+def transfer(first, second, name, out):
+    with first:
+        time.sleep(0.05)                          # widen the window
+        if second.acquire(timeout=0.5):           # a timeout turns a hang into a detectable failure
+            second.release(); out.append(f&quot;{name}: ok&quot;)
+        else:
+            out.append(f&quot;{name}: gave up waiting -&gt; deadlock&quot;)
+def run(order_fix):
+    out = []
+    pairs = [(a, b, &quot;T1&quot;), (a, b, &quot;T2&quot;)] if order_fix else [(a, b, &quot;T1&quot;), (b, a, &quot;T2&quot;)]
+    ts = [threading.Thread(target=transfer, args=(*p, out)) for p in pairs]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    return sorted(out)
+print(&quot;opposite lock order:&quot;, run(False))
+print(&quot;global lock order:  &quot;, run(True))
+
+# 3) Lock-free stack with compare-and-swap, and the ABA problem
+class Ref:                                        # a cell with an atomic CAS (simulated with a lock)
+    def __init__(self, v): self.v, self._l = v, threading.Lock()
+    def get(self): return self.v
+    def cas(self, expected, new):
+        with self._l:
+            if self.v is expected: self.v = new; return True
+            return False
+class Node:
+    def __init__(self, val, nxt): self.val, self.next = val, nxt
+class Stack:                                      # Treiber stack: retry loop around CAS on the head
+    def __init__(self): self.head = Ref(None)
+    def push(self, v):
+        while True:
+            h = self.head.get()
+            if self.head.cas(h, Node(v, h)): return
+    def pop(self, pause=None):
+        while True:
+            h = self.head.get()
+            if h is None: return None
+            nxt = h.next
+            if pause: pause()                     # simulate being descheduled between read and CAS
+            if self.head.cas(h, nxt): return h.val
+
+s = Stack()
+for v in &quot;CBA&quot;: s.push(v)                         # stack: A -&gt; B -&gt; C
+nodeA = s.head.get()
+def interloper():                                 # another thread pops A and B, then pushes A&#x27;s node back
+    s.head.cas(nodeA, nodeA.next)                 # pop A
+    nodeB = s.head.get(); s.head.cas(nodeB, nodeB.next)   # pop B (now freed / reused elsewhere)
+    nodeA.next = s.head.get(); s.head.cas(s.head.get(), nodeA)  # push the same node A again
+popped = s.pop(pause=interloper)
+rest = []
+n = s.head.get()
+while n: rest.append(n.val); n = n.next
+print(f&quot;ABA: popped {popped!r}, stack now {rest} (B was already removed, but the stale CAS succeeded)&quot;)</code></pre>
+<p>Output (verified; the lost-update count varies run to run):</p>
+<pre><code>unsafe deposits: 5509 of 20000 (lost updates)
+locked deposits: 20000 of 20000
+opposite lock order: ['T1: gave up waiting -> deadlock', 'T2: gave up waiting -> deadlock']
+global lock order:   ['T1: ok', 'T2: ok']
+ABA: popped 'A', stack now ['B', 'C'] (B was already removed, but the stale CAS succeeded)</code></pre>
+<p>Python has no hardware CAS, so <code>Ref.cas</code> simulates it with a lock; the ABA logic is the same as with a real <code>CMPXCHG</code>.</p>
+<h3>C11: catching the CPU reordering memory</h3>
+<p>Build with <code>cc -O2 -pthread store_buffer.c -o sb && ./sb</code>.</p>
+<button class="copy" id="cp2" type="button">Copy</button>
+<pre id="src2"><code>// Store-buffering litmus test: can both threads read 0?
+// Build: cc -O2 -pthread store_buffer.c -o sb &amp;&amp; ./sb
+// Under sequential consistency r1 == 0 &amp;&amp; r2 == 0 is impossible.
+// With relaxed atomics, CPUs with store buffers (x86 and ARM alike) allow it.
+#include &lt;stdatomic.h&gt;
+#include &lt;pthread.h&gt;
+#include &lt;stdio.h&gt;
+
+#define ITER 200000
+static atomic_int x, y, r1, r2;
+static atomic_int go1, go2, done1, done2;
+static int relaxed_mode;
+
+static void *t1(void *_) {
+    for (int i = 0; i &lt; ITER; i++) {
+        while (atomic_load(&amp;go1) != i + 1) ;                       // wait for round i
+        if (relaxed_mode) {
+            atomic_store_explicit(&amp;x, 1, memory_order_relaxed);
+            atomic_store_explicit(&amp;r1, atomic_load_explicit(&amp;y, memory_order_relaxed), memory_order_relaxed);
+        } else {
+            atomic_store(&amp;x, 1);                                    // seq_cst store
+            atomic_store(&amp;r1, atomic_load(&amp;y));                     // seq_cst load
+        }
+        atomic_store(&amp;done1, i + 1);
+    }
+    return 0;
+}
+static void *t2(void *_) {
+    for (int i = 0; i &lt; ITER; i++) {
+        while (atomic_load(&amp;go2) != i + 1) ;
+        if (relaxed_mode) {
+            atomic_store_explicit(&amp;y, 1, memory_order_relaxed);
+            atomic_store_explicit(&amp;r2, atomic_load_explicit(&amp;x, memory_order_relaxed), memory_order_relaxed);
+        } else {
+            atomic_store(&amp;y, 1);
+            atomic_store(&amp;r2, atomic_load(&amp;x));
+        }
+        atomic_store(&amp;done2, i + 1);
+    }
+    return 0;
+}
+static int run(int relaxed) {
+    relaxed_mode = relaxed; atomic_store(&amp;go1, 0); atomic_store(&amp;go2, 0);
+    atomic_store(&amp;done1, 0); atomic_store(&amp;done2, 0);
+    pthread_t a, b; pthread_create(&amp;a, 0, t1, 0); pthread_create(&amp;b, 0, t2, 0);
+    int both_zero = 0;
+    for (int i = 0; i &lt; ITER; i++) {
+        atomic_store(&amp;x, 0); atomic_store(&amp;y, 0);
+        atomic_store(&amp;go1, i + 1); atomic_store(&amp;go2, i + 1);       // release both threads together
+        while (atomic_load(&amp;done1) != i + 1 || atomic_load(&amp;done2) != i + 1) ;
+        if (atomic_load(&amp;r1) == 0 &amp;&amp; atomic_load(&amp;r2) == 0) both_zero++;
+    }
+    pthread_join(a, 0); pthread_join(b, 0);
+    return both_zero;
+}
+int main(void) {
+    printf(&quot;relaxed atomics: r1==0 &amp;&amp; r2==0 in %d of %d runs\n&quot;, run(1), ITER);
+    printf(&quot;seq_cst atomics: r1==0 &amp;&amp; r2==0 in %d of %d runs\n&quot;, run(0), ITER);
+    return 0;
+}</code></pre>
+<p>Output (verified on an arm64 Mac):</p>
+<pre><code>relaxed atomics: r1==0 && r2==0 in 199439 of 200000 runs
+seq_cst atomics: r1==0 && r2==0 in 0 of 200000 runs</code></pre>
+<p>With relaxed ordering, both the compiler and the CPU may move each load ahead of the store; seq_cst forbids it. On x86 you'll also see the relaxed outcome, usually less often.</p>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Answer out loud first. Levels: junior, mid, senior, staff.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"volatile makes count++ atomic."</strong> It gives visibility and ordering, not atomic read-modify-write.</li>
+<li><strong>"Thread-safe collections make my code thread-safe."</strong> Compound operations (check-then-act, iterate-then-modify) still race.</li>
+<li><strong>"if (cond) wait()"</strong>: always wait in a while loop.</li>
+<li><strong>"Lock-free is always faster."</strong> Under contention, CAS retries can be slower than a good mutex.</li>
+<li><strong>"It works on my machine, so there's no race."</strong> Weakly ordered CPUs (ARM) and higher core counts expose bugs that x86 laptops hide.</li>
+<li><strong>"Deadlock means high CPU."</strong> Deadlocked threads usually sit idle at 0% CPU; livelock burns CPU.</li>
+<li><strong>"Read-write locks are always better for read-heavy loads."</strong> For short critical sections a plain mutex often wins.</li>
+<li><strong>"Use sleep() to fix the race."</strong> It only changes the odds.</li>
+<li><strong>"A Redis lock is a mutex across machines."</strong> Leases expire during pauses; you need fencing tokens at the resource.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+<h3>Hands-on exercises</h3>
+<ol>
+<li><strong>Bank transfers.</strong> Implement <code>transfer(from, to, amount)</code> for 1,000 accounts and 8 threads making random transfers. Prove that the total balance never changes and nothing deadlocks, using ordered locking by account id. Then try per-account <code>tryLock</code> with backoff and compare throughput.</li>
+<li><strong>Bounded queue.</strong> Build a blocking bounded queue from one mutex and two condition variables (not-empty, not-full), then break it on purpose by replacing <code>while</code> with <code>if</code> and adding a second consumer.</li>
+<li><strong>Message passing in C11.</strong> Write the "data then flag" pattern with relaxed atomics on both, then fix it with a release store on the flag and an acquire load. Run it on an ARM machine (Apple Silicon, Graviton) and count stale reads in each version.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Herlihy and Shavit, <em>The Art of Multiprocessor Programming</em> (2nd edition, 2020)</li>
+<li>Brian Goetz et al., <em>Java Concurrency in Practice</em> (2006), still the best practical guide to locks and visibility</li>
+<li>Russ Cox, <a href="https://research.swtch.com/mm">Memory Models</a> series (hardware, programming language and Go memory models)</li>
+<li>Jeff Preshing, <a href="https://preshing.com/20120625/memory-ordering-at-compile-time/">Memory Ordering at Compile Time</a> and the acquire/release posts on preshing.com</li>
+<li>Sewell et al., <a href="https://www.cl.cam.ac.uk/~pes20/weakmemory/cacm.pdf">x86-TSO: A Rigorous and Usable Programmer's Model for x86 Multiprocessors</a> (CACM 2010)</li>
+<li>Paul McKenney, <a href="https://mirrors.edge.kernel.org/pub/linux/kernel/people/paulmck/perfbook/perfbook.html">Is Parallel Programming Hard, And, If So, What Can You Do About It?</a> (free)</li>
+<li>Michael and Scott, Simple, Fast, and Practical Non-Blocking and Blocking Concurrent Queue Algorithms (PODC 1996)</li>
+<li>Martin Kleppmann, <a href="https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html">How to do distributed locking</a> (2016)</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const STEPS=["load count → reg","reg = reg + 1","store reg → count"];
+const LSTEPS=["lock()","load count → reg","reg = reg + 1","store reg → count","unlock()"];
+let st,lockOn=false;
+function reset(){st={count:0,pc:[0,0],reg:[null,null],owner:null,msg:""};render()}
+function steps(){return lockOn?LSTEPS:STEPS}
+function step(t){const S=steps(),pc=st.pc[t];if(pc>=S.length)return;const op=S[pc];
+ if(op==="lock()"){if(st.owner!==null&&st.owner!==t){st.msg="T"+(t+1)+" is blocked: T"+(st.owner+1)+" holds the lock.";render();return}st.owner=t}
+ else if(op==="unlock()")st.owner=null;
+ else if(op.startsWith("load"))st.reg[t]=st.count;
+ else if(op.startsWith("reg"))st.reg[t]+=1;
+ else st.count=st.reg[t];
+ st.pc[t]++;st.msg="";render()}
+function render(){const S=steps();
+ [0,1].forEach(t=>{$("t"+(t+1)).innerHTML=S.map((s,i)=>'<li class="'+(i<st.pc[t]?"done":i===st.pc[t]?"cur":"")+'">'+s+'</li>').join("")});
+ $("mc").textContent=st.count;$("r1").textContent=st.reg[0]===null?"-":st.reg[0];$("r2").textContent=st.reg[1]===null?"-":st.reg[1];
+ const fin=st.pc[0]>=S.length&&st.pc[1]>=S.length;
+ $("verdict").textContent=st.msg||(fin?(st.count===2?"Both increments counted: count = 2.":"Lost update: two increments ran, count = "+st.count+"."):"");
+ $("s1").disabled=st.pc[0]>=S.length;$("s2").disabled=st.pc[1]>=S.length}
+$("s1").addEventListener("click",()=>step(0));$("s2").addEventListener("click",()=>step(1));
+$("rst").addEventListener("click",reset);
+$("lk").addEventListener("click",()=>{lockOn=!lockOn;$("lk").textContent="Use a lock: "+(lockOn?"on":"off");$("lk").setAttribute("aria-pressed",String(lockOn));reset()});
+reset();
+
+function cp(b,p){$(b).addEventListener("click",()=>{const t=$(p).innerText;navigator.clipboard.writeText(t).then(()=>{$(b).textContent="Copied"},()=>{const r=document.createRange();r.selectNodeContents($(p));const s=getSelection();s.removeAllRanges();s.addRange(r);$(b).textContent="Selected"})})}
+cp("cp1","src1");cp("cp2","src2");
+
+const G=[
+["Junior","Why isn't count++ thread-safe?","It's three steps: load, add, store. Two threads can both load the same value and both store value+1, losing an increment. Use a lock or an atomic increment."],
+["Junior","What is a deadlock and how do you prevent the common case?","Threads wait on each other in a cycle so none can proceed. The standard prevention is a global lock order: every code path acquires locks in the same order (e.g., by id), which makes a cycle impossible."],
+["Junior","Mutex vs semaphore?","A mutex is owned by one thread at a time and protects a critical section. A semaphore is a counter of permits with no owner, used to limit concurrency or signal between threads."],
+["Junior","Process vs thread?","Processes have separate address spaces (isolation, IPC needed, higher cost); threads share memory within a process (cheap communication, but shared state needs synchronization)."],
+["Mid","What are the four Coffman conditions?","Mutual exclusion, hold and wait, no preemption, circular wait. All four must hold for deadlock; removing any one prevents it."],
+["Mid","Why must condition-variable waits be in a while loop?","Spurious wakeups are allowed, and between being signalled and re-acquiring the mutex another thread may have changed the state. Re-check the predicate every time you wake."],
+["Mid","What does volatile do in Java, and what doesn't it do?","It guarantees visibility and prevents reordering around the access (volatile reads and writes are sequentially consistent). It does not make compound operations like count++ atomic."],
+["Mid","What's a race condition that isn't a data race?","Check-then-act on a thread-safe structure, e.g. if (!map.containsKey(k)) map.put(k, v) on a ConcurrentHashMap. Each call is safe but the sequence isn't; use putIfAbsent or computeIfAbsent."],
+["Mid","Livelock vs deadlock vs starvation?","Deadlock: blocked forever, no CPU used. Livelock: threads keep changing state in response to each other without progress, burning CPU. Starvation: some thread never gets the resource while others do."],
+["Senior","Explain compare-and-swap and the ABA problem.","CAS atomically replaces a value only if it still equals the expected value. ABA: a value changes from A to B and back to A, so a stale CAS succeeds even though the structure changed underneath (e.g., a lock-free stack installing a removed node). Fix with version tags or safe memory reclamation."],
+["Senior","What's a memory model and why do we need one?","It defines which values a read may return in a multithreaded program, given that compilers and CPUs reorder operations. Languages define happens-before; programs free of data races behave as if sequentially consistent."],
+["Senior","Acquire vs release semantics?","A release store makes all earlier writes visible to any thread whose acquire load reads that store. Acquire prevents later operations from moving before the load; release prevents earlier ones from moving after the store. Together they implement message passing cheaply."],
+["Senior","Why was double-checked locking broken, and how is it fixed?","Without proper ordering, another thread could see the non-null reference before the constructor's writes were visible, getting a half-built object. Fix: declare the field volatile (Java 5+), use std::call_once or a static local in C++, or a holder-class idiom."],
+["Senior","What's false sharing?","Independent variables on the same cache line cause cores to invalidate each other's caches on every write, making 'unshared' data slow. Pad or align per-thread data to cache-line size."],
+["Staff","A Java service hangs under load with low CPU. How do you investigate?","Take several thread dumps (jstack, jcmd) a few seconds apart; look for threads BLOCKED or WAITING on monitors and locks held by each other (the JVM reports detected deadlocks), pool exhaustion (all workers waiting on a downstream call or a DB connection), and lock convoys. Fix with lock ordering, timeouts, bulkheads and right-sized pools."],
+["Staff","How would you design a high-throughput metrics counter used by 64 cores?","Avoid a single atomic: use striped or per-core counters (LongAdder-style) padded to separate cache lines, sum on read, and accept slightly stale reads. Or aggregate per thread and flush periodically."],
+["Staff","How do distributed locks fail, and what do you use instead?","A client can pause (GC, network) past its lease and keep writing after another client acquired the lock. Use fencing tokens checked by the storage, or avoid locks with optimistic concurrency (version columns, conditional writes) or by routing all writes for a key to one owner."],
+["Staff","When would you choose lock-free over locks in production?","When blocking is unacceptable (interrupt handlers, real-time paths, kernels), when lock holders may be preempted for long periods, or for very simple hot structures (counters, single-pointer swaps, SPSC queues). Otherwise prefer locks or message passing; use vetted libraries rather than writing your own."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["Two threads each run count++ once from count = 0 without synchronization. Possible final values?",["Only 2","1 or 2","0, 1 or 2","Any value"],1,"A lost update gives 1."],
+["Which Coffman condition does global lock ordering remove?",["Mutual exclusion","Hold and wait","No preemption","Circular wait"],3,"No cycle can form."],
+["Deadlocked threads typically show…",["100% CPU","Near 0% CPU, blocked","Frequent exceptions","Memory growth"],1,"Livelock burns CPU; deadlock sleeps."],
+["Java volatile guarantees…",["Atomic count++","Visibility and ordering","Mutual exclusion","Fairness"],1,"Use AtomicInteger for increments."],
+["Condition variable waits should be inside…",["An if","A while loop re-checking the predicate","A try/finally only","A separate thread"],1,"Spurious and stolen wakeups."],
+["The ABA problem affects…",["Mutexes","CAS-based algorithms","Semaphores","Read-write locks"],1,"Same value, different history."],
+["Which reordering does x86-TSO allow?",["None","Store followed by a later load","Load followed by store","All reorderings"],1,"Store buffering."],
+["A release store paired with an acquire load guarantees…",["Atomicity of a whole block","Writes before the release are visible after the acquire","Fair scheduling","No deadlocks"],1,"Message passing."],
+["False sharing happens when…",["Two threads share a lock","Unrelated hot variables sit on one cache line","A thread reads stale data","Locks aren't fair"],1,"Pad to cache-line size."],
+["The safest fix for a distributed lock outliving its lease?",["Longer leases","Fencing tokens checked by storage","More Redis nodes","Retries"],1,"Storage rejects stale writers."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let s=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)s++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=s+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
