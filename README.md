@@ -27,6 +27,7 @@ Browse the lessons at **https://aryanchandna.github.io/engineering-deep-dives/**
 | 4 | [CRDTs and collaborative editing](lessons/crdts-collaborative-editing/index.html): OT vs CRDTs, counters, OR-Sets, sequence CRDTs (RGA, YATA, Fugue), clocks, tombstones, how Google Docs and Figma do it | Distributed systems | [`crdt.py`](lessons/crdts-collaborative-editing/code/crdt.py) (stdlib) |
 | 5 | [Event loops, libuv and the GIL](lessons/event-loops-and-the-gil/index.html): Node's event loop phases, microtasks, the libuv thread pool, the Python GIL, asyncio internals, free-threaded Python | Runtimes and concurrency | [`event_loop_order.js`](lessons/event-loops-and-the-gil/code/event_loop_order.js), [`gil_asyncio.py`](lessons/event-loops-and-the-gil/code/gil_asyncio.py) |
 | 6 | [Locks, deadlocks, lock-free code and memory models](lessons/locks-and-memory-models/index.html): races, mutexes, condition variables, Coffman conditions, CAS and ABA, acquire/release, x86-TSO vs ARM | Concurrency | [`concurrency.py`](lessons/locks-and-memory-models/code/concurrency.py), [`store_buffer.c`](lessons/locks-and-memory-models/code/store_buffer.c) |
+| 7 | [Engineering leadership: estimation, design docs, incidents and influence](lessons/engineering-leadership/index.html): Monte Carlo estimates, design docs and ADRs, incident command, blameless postmortems, SLOs and burn rates, influencing without authority | Leadership | [`leadership_tools.py`](lessons/engineering-leadership/code/leadership_tools.py) (stdlib) |
 
 New lessons are added regularly. See [ROADMAP.md](ROADMAP.md) for what's coming.
 
@@ -42,6 +43,7 @@ node lessons/event-loops-and-the-gil/code/event_loop_order.js
 python3 lessons/event-loops-and-the-gil/code/gil_asyncio.py
 python3 lessons/locks-and-memory-models/code/concurrency.py
 cc -O2 -pthread lessons/locks-and-memory-models/code/store_buffer.c -o sb && ./sb
+python3 lessons/engineering-leadership/code/leadership_tools.py
 ```
 
 ## Contributing

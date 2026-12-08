@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Engineering Leadership Skills</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: calm, practical, senior-engineer-to-engineer
+   IDEA: a planning worksheet that tells the truth about dates
+   PICTURE: a live Monte Carlo estimate at the top, with P50/P80/P95 and a histogram
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer for the commit-to date; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams and tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+
+<style>
+.est{display:grid;gap:8px}
+.est .tr{display:grid;grid-template-columns:minmax(0,2.2fr) repeat(3,minmax(56px,1fr));gap:8px;align-items:center}
+.est .tr.h{font-size:12px;color:var(--mute)}
+.est input{font:15px "Geist Mono",monospace;padding:8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink);min-height:40px;width:100%}
+.est .nm{font-size:14px}
+.res2{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px}
+.res2 div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px;background:var(--bg)}
+.res2 span{display:block;font-size:12px;color:var(--mute)}
+.res2 strong{font:600 1.3rem "Geist Mono",monospace}
+.res2 .hot{border-color:var(--or);background:var(--or-soft)}
+.hist{display:flex;align-items:flex-end;gap:2px;height:110px;margin-top:14px;border-bottom:1px solid var(--rule)}
+.hist i{flex:1;background:var(--ink);opacity:.75;min-height:1px}
+.hist i.p80{background:var(--or);opacity:1}
+.axis{display:flex;justify-content:space-between;font:12px "Geist Mono",monospace;color:var(--mute);margin-top:4px}
+.tax{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:14px;flex-wrap:wrap}
+.tax input{width:160px;accent-color:var(--or)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · engineering leadership · 8 Dec 2026</div>
+<h1>Engineering leadership: estimation, design docs, incidents and influence</h1>
+<p class="lede">The skills that separate a strong senior engineer from a staff engineer, and the ones behavioural and system-design rounds probe hardest: estimating honestly, writing design docs people actually read, running incidents and blameless postmortems, setting SLOs, and getting things done without authority.</p>
+</header>
+
+<div class="play" aria-label="Monte Carlo estimate">
+<div class="est" id="est">
+<div class="tr h"><span>Task (engineer-days)</span><span>Best</span><span>Likely</span><span>Worst</span></div>
+</div>
+<div class="tax"><label for="tx" style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink)">Interruptions, reviews, on-call: <b id="txv" class="mono">20%</b></label><input id="tx" type="range" min="0" max="60" step="5" value="20"></div>
+<div class="res2">
+<div><span>Sum of "likely"</span><strong id="o-n">–</strong></div>
+<div><span>P50 (coin flip)</span><strong id="o-50">–</strong></div>
+<div class="hot"><span>P80 (commit to this)</span><strong id="o-80">–</strong></div>
+<div><span>P95</span><strong id="o-95">–</strong></div>
+<div><span>Chance of hitting the "likely" sum</span><strong id="o-c">–</strong></div>
+</div>
+<div class="hist" id="hist" aria-hidden="true"></div>
+<div class="axis"><span id="ax0"></span><span>project duration, 5,000 simulated runs</span><span id="ax1"></span></div>
+</div>
+<p style="font-size:13px;color:var(--mute);margin-top:0">An example plan for a payments-integration feature. Edit any number: each task is sampled from a triangular distribution, the tasks are summed, then inflated for interruptions. The orange bars sit at or beyond the P80 date.</p>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#est2">Estimation</a><a href="#docs">Design docs</a><a href="#inc">Incidents</a><a href="#pm">Postmortems</a><a href="#slo">SLOs</a><a href="#infl">Influence</a><a href="#staff">Staff archetypes</a><a href="#behav">Behavioural rounds</a><a href="#trade">Trade-offs</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>Past mid-level, your impact stops being the code you write and becomes the decisions you shape: what gets built, how risky it is, when it ships, and how the team recovers when it breaks. Senior and staff interviews test this directly, through behavioural questions, design-doc walkthroughs and incident stories.</p>
+<div class="note"><strong>The mental model:</strong> leadership work is <strong>reducing uncertainty for other people</strong>. An honest estimate reduces schedule uncertainty. A design doc reduces technical uncertainty before code is written. An incident process reduces chaos while things are broken, and a postmortem reduces the chance it happens again. Influence is how you get others to act on all of the above when you can't tell them to.</div>
+
+<h2 id="est2">Estimation: ranges, not dates</h2>
+<h3>Why estimates are wrong in one direction</h3>
+<ul>
+<li><strong>Planning fallacy</strong> (Kahneman and Tversky, 1979): people estimate their own task from the best-case scenario and ignore how similar tasks actually went.</li>
+<li><strong>Durations are skewed right</strong>: a task can finish a little early but very late (blocked API, unclear requirement, a bug that takes three days). Summing "most likely" values ignores that tail, so the sum is almost always too low. In the lesson code, six tasks whose "likely" estimates sum to 28 days had a P50 of 42 days and a 0% chance of finishing in 28.</li>
+<li><strong>Cone of uncertainty</strong> (Boehm; popularised by McConnell): at the concept stage, estimates are commonly off by 0.25x–4x; the range narrows only as requirements and design settle.</li>
+<li><strong>Hofstadter's law</strong>: it always takes longer than you expect, even when you take Hofstadter's law into account. <strong>Brooks's law</strong>: adding people to a late project makes it later (ramp-up and communication overhead grow with team size).</li>
+</ul>
+<figure class="fig">
+<svg viewBox="0 0 640 240" role="img" aria-label="Cone of uncertainty: estimate range narrows from 0.25x-4x at concept to near 1x at completion">
+<style>.cn{fill:var(--or-soft);stroke:var(--or);stroke-width:1.5}.ax{stroke:var(--mute);stroke-width:1}.tk{fill:var(--mute);font:11px "Geist Mono",monospace}.lb{fill:var(--ink);font:12px Geist,sans-serif}</style>
+<line class="ax" x1="60" y1="120" x2="610" y2="120" stroke-dasharray="4 4"/>
+<path class="cn" d="M70 20 L200 70 L330 95 L460 108 L600 118 L600 122 L460 132 L330 145 L200 170 L70 220 Z"/>
+<text class="tk" x="20" y="24">4x</text><text class="tk" x="20" y="74">2x</text><text class="tk" x="20" y="124">1x</text><text class="tk" x="20" y="174">0.5x</text><text class="tk" x="12" y="224">0.25x</text>
+<text class="lb" x="50" y="236">Concept</text><text class="lb" x="168" y="236">Requirements</text><text class="lb" x="306" y="236">Design</text><text class="lb" x="420" y="236">Build</text><text class="lb" x="560" y="236">Done</text>
+</svg>
+<figcaption>Typical estimate error ranges by project phase. Commit to dates late, or commit to ranges early.</figcaption>
+</figure>
+<h3>Techniques that work</h3>
+<ul>
+<li><strong>Break work down</strong> until tasks are 1–3 days. Big tasks hide unknowns.</li>
+<li><strong>Three-point estimates</strong> (best, likely, worst) per task. PERT mean = (O + 4M + P) / 6. Better still, run a <strong>Monte Carlo</strong> sum like the widget above and quote <strong>P50 and P80</strong>.</li>
+<li><strong>Reference-class forecasting</strong> (Flyvbjerg): ask "how long did the last three similar projects take?" and start from that, not from the plan.</li>
+<li><strong>Spikes</strong>: time-box 1–2 days to retire the biggest unknown (a vendor API, a migration) before committing.</li>
+<li><strong>Budget for reality</strong>: on-call, reviews, meetings and interruptions typically consume 20–40% of an engineer's week.</li>
+<li><strong>Communicate as a range with confidence</strong>: "80% confident we ship between 6 and 8 weeks; the main risk is the bank's sandbox. We'll know more after next Friday's spike." Re-forecast every week.</li>
+<li><strong>Cut scope, not quality</strong>, when the date is fixed: define the must-haves explicitly and ship the rest later.</li>
+</ul>
+
+<h2 id="docs">Design docs and RFCs</h2>
+<p>A design doc's job is to make the important decisions <strong>reviewable before code exists</strong>, when changing them is cheap. Google, Uber, Stripe and most mature engineering orgs use some variant.</p>
+<div class="tbl"><table>
+<thead><tr><th>Section</th><th>What good looks like</th></tr></thead>
+<tbody>
+<tr><td>Context and problem</td><td>Why now, who is affected, numbers (latency, cost, incidents) that show the problem is real</td></tr>
+<tr><td>Goals and <strong>non-goals</strong></td><td>Measurable goals; non-goals stop scope creep and pointless review debates</td></tr>
+<tr><td>Proposed design</td><td>Diagrams, APIs, data model, rollout plan; enough detail that someone else could build it</td></tr>
+<tr><td><strong>Alternatives considered</strong></td><td>2–3 real options with why each was rejected; reviewers trust a doc that argues against itself</td></tr>
+<tr><td>Cross-cutting concerns</td><td>Security, privacy, reliability (SLOs, failure modes), cost, observability, migration and rollback</td></tr>
+<tr><td>Risks and open questions</td><td>What you don't know yet, and how and when you'll find out</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>Write the summary last and put it first</strong>: a one-paragraph decision plus the key trade-off. Many readers stop there.</li>
+<li><strong>Review process</strong>: share early with 2–3 key reviewers (pre-wire), then widen. Time-box comments; resolve disagreements in a short meeting, not a 60-comment thread.</li>
+<li><strong>Architecture Decision Records</strong> (Michael Nygard, 2011): short, numbered records of one decision each (context, decision, consequences) kept in the repo. Design docs explore; ADRs remember.</li>
+<li>Skip the doc when the change is small, reversible and uncontroversial. "Two-way door" decisions (Amazon's term) should be made fast.</li>
+</ul>
+
+<h2 id="inc">Running an incident</h2>
+<figure class="fig">
+<svg viewBox="0 0 660 170" role="img" aria-label="Incident timeline: start, detect, respond, mitigate, resolve, postmortem; MTTD and MTTM spans">
+<style>.st{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}.sk{fill:var(--or-soft);stroke:var(--or);stroke-width:1.5}.s1{fill:var(--ink);font:600 12px Geist,sans-serif}.s2{fill:var(--mute);font:11px "Geist Mono",monospace}.br{stroke:var(--mute);stroke-width:1.2;fill:none}</style>
+<rect class="st" x="10" y="40" width="96" height="40" rx="8"/><text class="s1" x="22" y="65">Fault starts</text>
+<rect class="st" x="120" y="40" width="96" height="40" rx="8"/><text class="s1" x="140" y="65">Detected</text>
+<rect class="st" x="230" y="40" width="96" height="40" rx="8"/><text class="s1" x="246" y="65">Responding</text>
+<rect class="sk" x="340" y="40" width="96" height="40" rx="8"/><text class="s1" x="356" y="65">Mitigated</text>
+<rect class="st" x="450" y="40" width="96" height="40" rx="8"/><text class="s1" x="468" y="65">Resolved</text>
+<rect class="st" x="560" y="40" width="96" height="40" rx="8"/><text class="s1" x="568" y="65">Postmortem</text>
+<path class="br" d="M58 92V102H168V92"/><text class="s2" x="80" y="118">MTTD</text>
+<path class="br" d="M168 92V102H388V92"/><text class="s2" x="236" y="118">time to mitigate</text>
+<path class="br" d="M58 132V142H498V132"/><text class="s2" x="200" y="160">customer impact window (MTTR)</text>
+</svg>
+<figcaption>The priority during an incident is mitigation (stop the bleeding: roll back, fail over, shed load), not root cause. Root cause comes in the postmortem.</figcaption>
+</figure>
+<ul>
+<li><strong>Declare early</strong>: declaring an incident is cheap, while a slow escalation is expensive. Severity levels (SEV1–SEV4) should be defined by customer impact, not by how stressed people feel.</li>
+<li><strong>Roles</strong> (from the Incident Command System, as used in Google SRE and PagerDuty's process): <strong>Incident Commander</strong> (coordinates, decides, doesn't debug), <strong>Operations lead</strong> (hands on keyboard), <strong>Communications lead</strong> (status page, stakeholders on a fixed cadence), <strong>Scribe</strong> (timeline as it happens).</li>
+<li><strong>Mitigate first</strong>: the fastest safe action is usually rolling back the last change. Most outages follow a change (deploy, config push, flag flip, migration).</li>
+<li><strong>Communicate on a cadence</strong> ("next update in 30 minutes"), even when nothing has changed.</li>
+<li><strong>Hand over explicitly</strong> on long incidents. Tired responders make the second outage.</li>
+</ul>
+
+<h2 id="pm">Blameless postmortems</h2>
+<ul>
+<li><strong>Blameless</strong> means focusing on how the system allowed the failure, not on who typed the command. People hide information when they fear blame, and then you can't fix the system. Etsy's John Allspaw popularised the practice in 2012; Google's SRE book (2016) codified it.</li>
+<li><strong>Structure</strong>: summary and impact (users affected, duration, money, SLO budget burned); a detailed timeline; contributing factors; what went well; where we got lucky; action items.</li>
+<li><strong>Contributing factors, not one root cause</strong>: complex systems fail from several conditions lining up (Richard Cook, "How Complex Systems Fail", 1998). "5 whys" is a useful prompt but tends to stop at one convenient cause.</li>
+<li><strong>Action items</strong>: specific, owned, dated and tracked. Prefer ones that make the failure impossible or detectable (guardrails, automated checks, alerts) over "be more careful".</li>
+<li><strong>Share widely</strong>: postmortem reading clubs spread learning across teams.</li>
+</ul>
+
+<h2 id="slo">SLIs, SLOs and error budgets</h2>
+<ul>
+<li><strong>SLI</strong>: a measured ratio of good events to total events (requests served under 300 ms, successful checkouts).</li>
+<li><strong>SLO</strong>: the target for that SLI over a window (99.9% over 30 days). <strong>SLA</strong>: the contractual promise with penalties, set looser than the SLO.</li>
+<li><strong>Error budget</strong> = 1 − SLO. At 99.9%, that's 43.2 minutes of full outage per 30 days; at 99.99%, 4.3 minutes. Each extra nine costs roughly 10x more engineering.</li>
+<li><strong>Using the budget</strong>: if the budget is healthy, ship faster and take risks; if it's exhausted, freeze risky launches and spend effort on reliability. It turns "reliability vs features" from an argument into a policy.</li>
+<li><strong>Burn-rate alerts</strong> (Google SRE Workbook): alert on how fast the budget is being consumed, not on raw error rates. A common setup pages when the 1-hour burn rate exceeds 14.4x (2% of a 30-day budget gone in an hour) and opens a ticket at 6x over 6 hours, each confirmed by a shorter window to cut noise.</li>
+</ul>
+
+<h2 id="infl">Influencing without authority</h2>
+<ul>
+<li><strong>Start with their problem</strong>: frame your proposal in terms of the other team's goals (their on-call pain, their roadmap, their metrics), not yours.</li>
+<li><strong>Bring data and a prototype</strong>: a graph of incidents caused by the old system, or a working spike, beats an opinion.</li>
+<li><strong>Pre-wire decisions</strong>: talk to key stakeholders one-on-one before the big meeting, so their objections shape the proposal and nobody is surprised.</li>
+<li><strong>Write things down</strong>: a crisp one-page proposal travels further than a meeting and lets people disagree asynchronously.</li>
+<li><strong>Make it easy to say yes</strong>: a small first step, a reversible pilot, an offer to do the integration work yourself.</li>
+<li><strong>Clarify who decides</strong>: decision frameworks like DACI or RAPID (driver, approver, contributors, informed) stop endless consensus seeking.</li>
+<li><strong>Disagree and commit</strong>: argue your case clearly, then fully support the decision once made, and say so explicitly.</li>
+<li><strong>Build credit before you need it</strong>: review others' PRs, unblock other teams, share knowledge. Influence is a trust balance.</li>
+</ul>
+
+<h2 id="staff">What "staff engineer" means</h2>
+<p>Will Larson's <em>Staff Engineer</em> (2021) describes four common archetypes:</p>
+<div class="tbl"><table>
+<thead><tr><th>Archetype</th><th>Focus</th></tr></thead>
+<tbody>
+<tr><td>Tech Lead</td><td>Guides one team's approach and execution, partners with the manager</td></tr>
+<tr><td>Architect</td><td>Owns direction and quality across a critical area or set of systems</td></tr>
+<tr><td>Solver</td><td>Parachutes into the hardest problems the org has</td></tr>
+<tr><td>Right Hand</td><td>Extends an executive's reach across a large org</td></tr>
+</tbody></table></div>
+<p>Common threads: choosing the right problems, writing and aligning on technical strategy, raising the bar through reviews and mentoring, and being accountable for outcomes, not just for code.</p>
+
+<h2 id="behav">Answering behavioural rounds</h2>
+<ul>
+<li>Use <strong>STAR</strong> (Situation, Task, Action, Result) but spend most of the time on <strong>Action</strong>: what <em>you</em> decided and why, the trade-offs, the people you had to bring along.</li>
+<li><strong>Quantify the result</strong>: latency, cost, incidents, revenue, time saved, adoption.</li>
+<li><strong>Prepare 6–8 stories</strong> that each cover several themes: conflict, failure, ambiguity, influence, mentoring, a hard technical call, an incident, a missed deadline.</li>
+<li>Include <strong>what you'd do differently</strong>. Self-awareness is a senior signal.</li>
+<li>Say "I" for your actions and "we" for team outcomes; interviewers need to know what you did.</li>
+</ul>
+
+<h2 id="trade">Trade-offs leaders make</h2>
+<div class="tbl"><table>
+<thead><tr><th>Tension</th><th>Healthy default</th></tr></thead>
+<tbody>
+<tr><td>Speed vs reliability</td><td>Let the error budget decide</td></tr>
+<tr><td>Build vs buy</td><td>Buy undifferentiated plumbing; build what's core to your product and differentiates it</td></tr>
+<tr><td>Rewrite vs refactor</td><td>Incremental strangler migration; big-bang rewrites rarely land on time</td></tr>
+<tr><td>Process vs autonomy</td><td>Lightweight process for one-way-door decisions only</td></tr>
+<tr><td>Consensus vs speed</td><td>Clear decider plus an explicit disagree-and-commit</td></tr>
+<tr><td>Tech debt vs features</td><td>A standing budget (e.g. 15–20% of capacity), tied to measurable pain</td></tr>
+</tbody></table></div>
+
+<h2 id="code">Runnable code: Monte Carlo estimates and burn rates</h2>
+<p>Pure Python standard library. The first half turns three-point estimates into P50/P80/P95 dates; the second computes error budgets and classifies burn rates the way multi-window SLO alerts do.</p>
+<button class="copy" id="cp" type="button">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;Two tools staff engineers actually use: Monte Carlo project estimation from
+three-point estimates, and SLO error-budget / burn-rate maths. Stdlib only.&quot;&quot;&quot;
+import random, statistics
+
+# ---------- 1) Estimation: three-point estimates -&gt; a probability distribution ----------
+TASKS = [  # (task, optimistic, most likely, pessimistic) in engineer-days
+    (&quot;API design + review&quot;,        2, 3, 6),
+    (&quot;Data model + migrations&quot;,    3, 5, 10),
+    (&quot;Core service logic&quot;,         5, 8, 16),
+    (&quot;Third-party integration&quot;,    3, 5, 15),   # long tail: someone else&#x27;s API
+    (&quot;Load testing + fixes&quot;,       2, 4, 9),
+    (&quot;Rollout, dashboards, docs&quot;,  2, 3, 5),
+]
+
+def pert(o, m, p):                       # classic PERT mean
+    return (o + 4 * m + p) / 6
+
+def sample(o, m, p):                     # triangular distribution is a simple, honest stand-in
+    return random.triangular(o, p, m)
+
+def simulate(tasks, runs=20_000, seed=42, interrupt_tax=0.2):
+    random.seed(seed)
+    totals = []
+    for _ in range(runs):
+        t = sum(sample(o, m, p) for _, o, m, p in tasks)
+        totals.append(t * (1 + interrupt_tax))   # meetings, on-call, reviews: work is never 100% focus
+    totals.sort()
+    pct = lambda q: totals[int(q * (runs - 1))]
+    return pct(0.5), pct(0.8), pct(0.95), totals
+
+naive = sum(m for _, o, m, p in TASKS)
+pert_sum = sum(pert(o, m, p) for _, o, m, p in TASKS)
+p50, p80, p95, _ = simulate(TASKS)
+print(f&quot;Sum of &#x27;most likely&#x27; estimates: {naive:.0f} days  &lt;- what people usually promise&quot;)
+print(f&quot;Sum of PERT means:              {pert_sum:.1f} days&quot;)
+print(f&quot;Monte Carlo (+20% interrupts):  P50 {p50:.1f} | P80 {p80:.1f} | P95 {p95:.1f} days&quot;)
+print(f&quot;Chance of hitting the naive {naive}-day promise: &quot;
+      f&quot;{sum(t &lt;= naive for t in simulate(TASKS)[3]) / 20_000:.1%}&quot;)
+
+# ---------- 2) SLOs: error budget and multi-window burn-rate alerts ----------
+def error_budget_minutes(slo, days=30):
+    return (1 - slo) * days * 24 * 60
+
+for slo in (0.99, 0.999, 0.9999):
+    print(f&quot;SLO {slo:.2%}: error budget {error_budget_minutes(slo):7.1f} min per 30 days&quot;)
+
+def burn_rate(bad_ratio, slo):
+    &quot;&quot;&quot;How many times faster than &#x27;exactly exhaust the budget in the window&#x27; we&#x27;re burning.&quot;&quot;&quot;
+    return round(bad_ratio / (1 - slo), 6)       # round away float noise (0.006/0.001 = 5.9999...)
+
+slo = 0.999
+for errors_pct in (0.1, 0.6, 1.44, 5.0):
+    br = burn_rate(errors_pct / 100, slo)
+    hours_left = 30 * 24 / br
+    page = &quot;PAGE&quot; if br &gt;= 14.4 else (&quot;ticket&quot; if br &gt;= 6 else &quot;ok&quot;)
+    print(f&quot;error rate {errors_pct:4.2f}% vs {slo:.1%} SLO -&gt; burn rate {br:5.1f}x, &quot;
+          f&quot;budget gone in {hours_left:6.1f} h -&gt; {page}&quot;)</code></pre>
+<p>Output (verified):</p>
+<pre><code>Sum of 'most likely' estimates: 28 days  &lt;- what people usually promise
+Sum of PERT means:              31.7 days
+Monte Carlo (+20% interrupts):  P50 42.1 | P80 46.7 | P95 51.0 days
+Chance of hitting the naive 28-day promise: 0.0%
+SLO 99.00%: error budget   432.0 min per 30 days
+SLO 99.90%: error budget    43.2 min per 30 days
+SLO 99.99%: error budget     4.3 min per 30 days
+error rate 0.10% vs 99.9% SLO -> burn rate   1.0x, budget gone in  720.0 h -> ok
+error rate 0.60% vs 99.9% SLO -> burn rate   6.0x, budget gone in  120.0 h -> ticket
+error rate 1.44% vs 99.9% SLO -> burn rate  14.4x, budget gone in   50.0 h -> PAGE
+error rate 5.00% vs 99.9% SLO -> burn rate  50.0x, budget gone in   14.4 h -> PAGE</code></pre>
+<p>The triangular distribution's mean, (O+M+P)/3, is more pessimistic than PERT's because it weights the tails more. Neither is "right"; what matters is using a distribution at all and calibrating it against your team's past projects.</p>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Behavioural answers have no single right answer; the hidden notes show what strong answers include. Levels: junior, mid, senior, staff.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>Giving a single date</strong> early in a project. Give a range with a confidence level and the main risk.</li>
+<li><strong>Padding secretly.</strong> Hidden buffers get negotiated away; explicit risk buffers tied to named unknowns survive.</li>
+<li><strong>"We added more engineers to hit the date."</strong> Brooks's law; show you know when it backfires.</li>
+<li><strong>Design docs that only describe the chosen solution.</strong> No alternatives means no evidence of judgement.</li>
+<li><strong>Debugging root cause during an outage</strong> instead of rolling back.</li>
+<li><strong>"The root cause was human error."</strong> That's where a blameless investigation starts, not where it ends.</li>
+<li><strong>Postmortem action items like "be more careful".</strong> Prefer guardrails and automation.</li>
+<li><strong>Targeting 100% availability.</strong> It's impossible, and the cost curve is exponential; pick an SLO users actually need.</li>
+<li><strong>Behavioural stories where "we" did everything.</strong> Interviewers can't credit you.</li>
+<li><strong>Winning arguments instead of outcomes.</strong> Influence is measured by what ships, not by who was right.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+<h3>Hands-on exercises</h3>
+<ol>
+<li><strong>Calibrate yourself.</strong> Take your last three shipped projects, write down the original estimate and the actual duration, and compute the ratio. Re-run the code with your own task list, multiplied by that ratio, and compare with what you'd have promised.</li>
+<li><strong>Write a two-page design doc</strong> for a feature you know well (e.g., idempotent payment webhooks) using the section table above, including two rejected alternatives and a rollback plan. Ask a peer to review only the "alternatives" section.</li>
+<li><strong>Write a mock postmortem</strong> for a past incident: timeline, impact in SLO budget minutes, three contributing factors, what went well, where you got lucky, and three action items that are guardrails, not reminders.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Beyer et al., <a href="https://sre.google/sre-book/table-of-contents/">Site Reliability Engineering</a> (Google, 2016): chapters on SLOs, incident management and postmortem culture; and <a href="https://sre.google/workbook/alerting-on-slos/">The SRE Workbook: Alerting on SLOs</a></li>
+<li>Will Larson, <em>Staff Engineer: Leadership Beyond the Management Track</em> (2021) and <em>An Elegant Puzzle</em> (2019)</li>
+<li>Tanya Reilly, <em>The Staff Engineer's Path</em> (O'Reilly, 2022)</li>
+<li>Steve McConnell, <em>Software Estimation: Demystifying the Black Art</em> (2006)</li>
+<li>Frederick Brooks, <em>The Mythical Man-Month</em> (1975, anniversary edition 1995)</li>
+<li>Richard Cook, <a href="https://how.complexsystems.fail/">How Complex Systems Fail</a> (1998)</li>
+<li>John Allspaw, <a href="https://www.etsy.com/codeascraft/blameless-postmortems">Blameless PostMortems and a Just Culture</a> (Etsy, 2012)</li>
+<li>Malte Ubl, <a href="https://www.industrialempathy.com/posts/design-docs-at-google/">Design Docs at Google</a></li>
+<li>Michael Nygard, <a href="https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions">Documenting Architecture Decisions</a> (2011)</li>
+<li><a href="https://response.pagerduty.com/">PagerDuty Incident Response documentation</a></li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const T=[["API design + review",2,3,6],["Data model + migrations",3,5,10],["Core service logic",5,8,16],["Third-party integration",3,5,15],["Load testing + fixes",2,4,9],["Rollout, dashboards, docs",2,3,5]];
+const est=$("est");
+T.forEach((t,i)=>{const r=document.createElement("div");r.className="tr";
+ r.innerHTML='<span class="nm">'+t[0]+'</span>'+[1,2,3].map(k=>'<input type="number" min="0" step="0.5" id="e'+i+'_'+k+'" value="'+t[k]+'" aria-label="'+t[0]+' '+["best","likely","worst"][k-1]+' days">').join("");est.appendChild(r)});
+function tri(a,b,c){const u=Math.random(),f=(c-a)/(b-a||1);return u<f?a+Math.sqrt(u*(b-a)*(c-a)):b-Math.sqrt((1-u)*(b-a)*(b-c))}
+function run(){const tax=+$("tx").value/100;$("txv").textContent=Math.round(tax*100)+"%";
+ const rows=T.map((t,i)=>{let o=+$("e"+i+"_1").value||0,m=+$("e"+i+"_2").value||0,p=+$("e"+i+"_3").value||0;o=Math.min(o,m);p=Math.max(p,m);return[o,m,p]});
+ const naive=rows.reduce((s,r)=>s+r[1],0),N=5000,tot=[];
+ for(let k=0;k<N;k++){let s=0;for(const[o,m,p]of rows)s+=p>o?tri(o,p,m):m;tot.push(s*(1+tax))}
+ tot.sort((a,b)=>a-b);const q=x=>tot[Math.floor(x*(N-1))];
+ $("o-n").textContent=naive.toFixed(0)+" d";$("o-50").textContent=q(.5).toFixed(1)+" d";$("o-80").textContent=q(.8).toFixed(1)+" d";$("o-95").textContent=q(.95).toFixed(1)+" d";
+ $("o-c").textContent=(tot.filter(x=>x<=naive).length/N*100).toFixed(1)+"%";
+ const lo=tot[0],hi=tot[N-1],B=40,bins=new Array(B).fill(0),w=(hi-lo)/B||1;tot.forEach(x=>bins[Math.min(B-1,Math.floor((x-lo)/w))]++);
+ const mx=Math.max(...bins),p80=q(.8);$("hist").innerHTML=bins.map((b,i)=>'<i class="'+(lo+(i+1)*w>p80?"p80":"")+'" style="height:'+(b/mx*100).toFixed(1)+'%"></i>').join("");
+ $("ax0").textContent=lo.toFixed(0)+" d";$("ax1").textContent=hi.toFixed(0)+" d"}
+est.addEventListener("input",run);$("tx").addEventListener("input",run);run();
+
+$("cp").addEventListener("click",()=>{const t=$("src").innerText;navigator.clipboard.writeText(t).then(()=>{$("cp").textContent="Copied"},()=>{const r=document.createRange();r.selectNodeContents($("src"));const s=getSelection();s.removeAllRanges();s.addRange(r);$("cp").textContent="Selected"})});
+
+const G=[
+["Junior","Your manager asks 'how long will this take?' on a vague task. What do you say?","Don't give a single number. Ask clarifying questions, give a range with confidence ('3–6 days, most likely 4'), name the biggest unknown, and offer to firm it up after a short spike. Then update proactively if things change."],
+["Junior","What makes a good design doc?","Clear problem and context, goals and non-goals, a concrete design with diagrams and APIs, alternatives considered with reasons, cross-cutting concerns (security, reliability, cost, rollout and rollback) and open questions. A short summary up front."],
+["Junior","What is a blameless postmortem?","A review after an incident that focuses on how the system and process allowed the failure, not on blaming individuals, so people share full information. It produces a timeline, contributing factors and owned action items."],
+["Junior","What's the difference between an SLI, SLO and SLA?","SLI: the measured indicator (e.g., % of requests under 300 ms). SLO: the internal target for it (99.9% over 30 days). SLA: an external contract with penalties, usually looser than the SLO."],
+["Mid","Tell me about a time you missed a deadline.","Strong answers: what signals you missed or saw late, when and how you communicated, the trade-off you made (scope cut, phased release), the outcome, and the concrete change to your estimation or planning afterwards. Avoid blaming others."],
+["Mid","You're on call and checkout errors spike right after a deploy. Walk me through it.","Declare an incident with a severity, take or assign IC, communicate, then mitigate first: roll back the deploy (or disable the feature flag), confirm metrics recover, keep stakeholders updated on a cadence, then investigate root cause and write a postmortem with guardrail action items (canary analysis, automated rollback)."],
+["Mid","How do you estimate a project with lots of unknowns?","Break it into small tasks, give three-point estimates, run spikes on the biggest unknowns, use reference classes from past projects, add a realistic factor for interrupts, communicate P50/P80 ranges and re-forecast weekly. Commit to scope cuts in advance if the date is fixed."],
+["Mid","What's an error budget and how does it change team behaviour?","1 − SLO, the allowed unreliability per window. While budget remains, the team ships features and takes risks; when it's exhausted, it pauses risky launches and invests in reliability. It makes the trade-off a shared, data-driven policy."],
+["Senior","How do you get another team to adopt your proposal when you have no authority over them?","Understand their goals and pain, frame the proposal around those, bring data or a prototype, pre-wire key people, make the first step small and reversible (or offer to do the work), agree who decides, and follow through. Build trust over time by helping them."],
+["Senior","Tell me about a time you disagreed with a technical decision.","Show you raised it with evidence through the right channel, understood the other side's constraints, proposed alternatives, accepted the decision if overruled (disagree and commit) and helped it succeed, or how the data later changed the decision."],
+["Senior","What should a postmortem's action items look like?","Specific, owned, dated and tracked; prioritised by how much they reduce likelihood or impact; prefer prevention and detection (guardrails, tests, alerts, automation) over training or 'be careful'. Also capture where you got lucky."],
+["Senior","When would you NOT write a design doc?","When the change is small, reversible, low-risk and uncontroversial (a two-way door). A doc's cost should match the decision's cost; an ADR or a good PR description may be enough."],
+["Senior","How do you set an SLO for a new service?","Start from user journeys and what users notice; measure current performance; pick an SLO slightly below current performance that users would accept; define SLIs from the user's perspective; set burn-rate alerts; review after a few months against real incidents and user feedback."],
+["Staff","How do you drive a multi-quarter migration across teams?","Write the strategy doc (why, target state, phases, exit criteria), get exec sponsorship, make migration cheap (tooling, codemods, docs, office hours, doing the first migrations yourself), track progress publicly, set deadlines for the old path with support, and celebrate teams that finish."],
+["Staff","How do you improve a team's estimation accuracy over time?","Track estimate vs actual per project, review misses in retros, adopt ranges and P80 commitments, break work smaller, run spikes early, and use the team's own historical ratios as a calibration factor."],
+["Staff","An exec wants a hard date for a risky project next month. What do you do?","Explain the uncertainty with data, offer options: a date with a reduced must-have scope, a later date with full scope, or a milestone date after the riskiest spike. Make risks visible with owners and check-in points, and agree how and when the date will be re-confirmed."],
+["Staff","How do you build an incident-learning culture?","Blameless postmortems with leadership modelling them, clear severity definitions, IC training and rotations, shared postmortem reviews across teams, tracking action-item completion, and recognising people who surface problems."],
+["Staff","How do you decide where to spend your time as a staff engineer?","Work on what's important and won't get done otherwise: the biggest risks, cross-team gaps, technical strategy, unblocking others and growing senior engineers. Avoid snacking on easy, low-impact tasks; align with your manager and the org's priorities."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["Why is the sum of 'most likely' task estimates usually too low?",["People are lazy","Task durations are right-skewed, so the tails add up","Managers cut estimates","Estimates ignore weekends"],1,"Means sit above modes when distributions skew right."],
+["PERT mean for O=2, M=4, P=12 days?",["4","5","6","6.5"],1,"(2 + 16 + 12) / 6 = 5."],
+["The best way to communicate a schedule early in a project is…",["A single date","A range with confidence and key risks","'When it's done'","The P50 only"],1,"Ranges, confidence and the main unknown."],
+["During an outage, the first priority is…",["Find the root cause","Mitigate customer impact (e.g., roll back)","Write the postmortem","Blame the deployer"],1,"Stop the bleeding first."],
+["Error budget for a 99.9% SLO over 30 days is about…",["4.3 min","43.2 min","7.2 hours","1 day"],1,"0.1% of 43,200 minutes."],
+["A burn rate of 14.4x on a 30-day window means the budget would be gone in about…",["14 hours","2 days","5 days","30 days"],1,"720 h / 14.4 = 50 h."],
+["Which design-doc section best shows engineering judgement?",["Glossary","Alternatives considered","Team members","Timeline"],1,"Why other options lost."],
+["Brooks's law says…",["Code expands to fill time","Adding people to a late project makes it later","Every system has bugs","Estimates double"],1,"Ramp-up and communication overhead."],
+["A good postmortem action item is…",["Be more careful with deploys","Add automated canary analysis with auto-rollback, owner X, due date","Retrain the on-call engineer","Write fewer bugs"],1,"Guardrails with owners and dates."],
+["'Disagree and commit' means…",["Agree publicly, resist privately","Argue your case, then fully support the decision once made","Escalate every disagreement","Never disagree with leads"],1,"Clear debate, then full commitment."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let s=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)s++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=s+" / "+Q.length;});
+}
+</script>
+</body>
+</html>

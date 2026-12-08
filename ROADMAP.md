@@ -2,7 +2,6 @@
 
 Upcoming deep dives, in the order they will be published (a deliberately mixed order: systems, AI/ML, DSA, design and more).
 
-- [ ] Engineering leadership skills: estimation, design docs, incident postmortems, influencing without authority
 - [ ] DSA: Graphs I - BFS/DFS, topological sort, cycle detection, union-find
 - [ ] System design: design a rate limiter / API gateway (algorithms + distributed)
 - [ ] CPU performance: caches, branch prediction, SIMD, false sharing, how to profile
