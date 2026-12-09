@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Graphs: Traversal and Union-Find</title>
+<meta name="claude:search" content="An in-depth interview-prep lesson on graph algorithms: BFS, DFS, topological sort, cycle detection, union-find and strongly connected components. An interactive stepper animates BFS, DFS and Kahn's algorithm on a small directed graph, followed by diagrams, runnable Python, an interview question gauntlet, traps and a scored quiz. Also called graph traversal tutorial or disjoint set union explainer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: a whiteboard graph you can step through, queue and stack visible
+   PICTURE: a steppable BFS / DFS / Kahn run on an 8-node DAG at the top
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer for the node being processed; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams and tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.hero svg{display:block;width:100%;height:auto;max-height:320px}
+.modes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.modes button{background:transparent;color:var(--ink);border:1px solid var(--rule)}
+.modes button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.modes .sp{flex:1}
+.state{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:10px;font-size:14px}
+.state div{border:1px solid var(--rule);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.state b{display:block;font-weight:500;color:var(--mute);font-size:13px}
+.state .mono{font-size:15px}
+.state .wide{grid-column:1/-1}
+@media(max-width:600px){.state{grid-template-columns:1fr}}
+.leg{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin-top:8px}
+.leg i{display:inline-block;width:12px;height:12px;border-radius:50%;border:1.5px solid var(--ink);margin-right:5px;vertical-align:-1px}
+.cx{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.cx div{border:1px solid var(--rule);border-radius:8px;padding:10px 12px;background:var(--paper)}
+.cx span{display:block;font-size:13px;color:var(--mute)}
+.cx strong{font:600 1.25rem "Geist Mono",monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · data structures and algorithms · 9 Dec 2026</div>
+<h1>Graphs I: BFS, DFS, topological sort, cycle detection and union-find</h1>
+<p class="lede">Five algorithms that solve a startling share of interview problems and real infrastructure: build systems, schedulers, deadlock detectors, package managers and social graphs. Step through them below, then learn the invariants that make each one correct.</p>
+</header>
+
+<section class="hero" aria-label="Traversal stepper">
+<div class="modes" role="group" aria-label="Algorithm">
+<button type="button" id="mBFS" aria-pressed="true">BFS from A</button>
+<button type="button" id="mDFS" aria-pressed="false">DFS from A</button>
+<button type="button" id="mKAHN" aria-pressed="false">Kahn topological sort</button>
+<span class="sp"></span>
+<button type="button" id="bReset">Reset</button>
+<button type="button" id="bStep">Step</button>
+<button type="button" id="bPlay">Play</button>
+</div>
+<svg id="gsvg" viewBox="0 0 620 270" role="img" aria-label="Directed acyclic graph with 8 nodes A to H"></svg>
+<div class="leg"><span><i style="background:var(--paper)"></i>undiscovered</span><span><i style="background:var(--or-soft);border-color:var(--or)"></i>in frontier (grey)</span><span><i style="background:var(--or);border-color:var(--or)"></i>being processed</span><span><i style="background:var(--ink)"></i>finished (black)</span><span><i style="border-radius:2px;border:0;height:3px;background:var(--or)"></i>tree edge</span></div>
+<div class="state">
+<div><b id="frLab">Queue (FIFO)</b><span class="mono" id="fr">[A]</span></div>
+<div><b>Visit order</b><span class="mono" id="ord">-</span></div>
+<div class="wide"><b>What just happened</b><span id="note">Press Step.</span></div>
+</div>
+</section>
+<p style="font-size:14px;color:var(--mute)">G has no incoming path from A, so BFS and DFS from A never reach it. Kahn's algorithm processes every node, which is why topological sort loops over all sources.</p>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#rep">Representations</a><a href="#bfs">BFS</a><a href="#dfs">DFS</a><a href="#topo">Topological sort</a><a href="#cyc">Cycles</a><a href="#dsu">Union-find</a><a href="#scc">SCCs</a><a href="#prod">In production</a><a href="#map">Pattern map</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>A graph is just <strong>things</strong> (vertices) and <strong>relationships</strong> (edges). The trick in interviews and in systems is <em>noticing</em> the graph: grid cells are vertices with 4 edges, words are vertices joined when they differ by one letter, puzzle states are vertices joined by legal moves, services are vertices joined by "calls", tasks are vertices joined by "must run before".</p>
+<p>Every traversal in this lesson is the same loop with a different container:</p>
+<div class="math">frontier = {start}; while frontier: u = take(frontier); for v in neighbours(u): if v not seen: mark(v); put(frontier, v)</div>
+<ul>
+<li><strong>Queue (FIFO)</strong> gives BFS: nodes come out in order of distance, so the first time you see a node is along a shortest path (unweighted).</li>
+<li><strong>Stack (LIFO)</strong> gives DFS: you go deep first, and the moment a node <em>finishes</em> carries structural information: cycles, topological order, components.</li>
+<li><strong>Priority queue</strong> gives Dijkstra and Prim (Graphs II). <strong>Queue of in-degree-zero nodes</strong> gives Kahn's topological sort.</li>
+</ul>
+<p>Union-find is the odd one out: it does not traverse. It maintains a partition of vertices into connected groups under edge <em>insertions</em>, answering "are these connected?" in effectively constant time.</p>
+<div class="cx">
+<div><span>BFS / DFS time</span><strong>O(V + E)</strong></div>
+<div><span>Kahn / DFS topo sort</span><strong>O(V + E)</strong></div>
+<div><span>Union-find per op</span><strong>O(α(n))</strong></div>
+<div><span>α(n) for any real n</span><strong>≤ 4</strong></div>
+</div>
+
+<h2 id="rep">Representations and what they cost</h2>
+<div class="tbl"><table>
+<thead><tr><th>Representation</th><th>Memory</th><th>Edge (u,v) exists?</th><th>Iterate neighbours</th><th>Use when</th></tr></thead>
+<tbody>
+<tr><td>Adjacency list</td><td>O(V + E)</td><td>O(deg u)</td><td>O(deg u)</td><td>Default. Sparse graphs (almost all real ones).</td></tr>
+<tr><td>Adjacency matrix</td><td>O(V²)</td><td>O(1)</td><td>O(V)</td><td>Dense graphs, V ≤ a few thousand, Floyd-Warshall, bitset tricks.</td></tr>
+<tr><td>Edge list</td><td>O(E)</td><td>O(E)</td><td>O(E)</td><td>Kruskal, Bellman-Ford, input format.</td></tr>
+<tr><td>CSR (compressed sparse row)</td><td>(V+1)+E ints</td><td>O(log deg) if sorted</td><td>O(deg u), cache-friendly</td><td>Big static graphs, graph engines, GPUs.</td></tr>
+<tr><td>Implicit</td><td>O(1)</td><td>compute</td><td>generate</td><td>Grids, puzzles, word ladders, state spaces.</td></tr>
+</tbody></table></div>
+<p><strong>Real numbers.</strong> A graph with 1 million vertices and 10 million edges: CSR with 32-bit ints is 4 MB of offsets + 40 MB of targets ≈ <strong>44 MB</strong>. The adjacency matrix is 10<sup>12</sup> cells; even as a bitset that is <strong>125 GB</strong>. In Python, a list of lists of ints costs several times CSR because every list carries ~56 bytes of header plus 8-byte pointers per element. Always state V and E before choosing.</p>
+
+<h2 id="bfs">BFS: layers, shortest paths and its variants</h2>
+<figure class="fig">
+<svg viewBox="0 0 640 200" role="img" aria-label="BFS layers: distance 0, 1, 2, 3 bands">
+<g font-size="13" fill="var(--mute)"><text x="60" y="20">d = 0</text><text x="200" y="20">d = 1</text><text x="350" y="20">d = 2</text><text x="500" y="20">d = 3</text></g>
+<g fill="none" stroke="var(--rule)"><rect x="30" y="30" width="110" height="160" rx="10"/><rect x="170" y="30" width="120" height="160" rx="10"/><rect x="320" y="30" width="120" height="160" rx="10"/><rect x="470" y="30" width="140" height="160" rx="10"/></g>
+<g stroke="var(--ink)" stroke-width="1.5"><line x1="85" y1="110" x2="230" y2="70"/><line x1="85" y1="110" x2="230" y2="150"/><line x1="230" y1="70" x2="380" y2="70"/><line x1="230" y1="150" x2="380" y2="150"/><line x1="230" y1="150" x2="380" y2="70" stroke-dasharray="4 4"/><line x1="380" y1="70" x2="540" y2="110"/><line x1="380" y1="150" x2="540" y2="110" stroke-dasharray="4 4"/></g>
+<g stroke="var(--ink)" stroke-width="1.5"><circle cx="85" cy="110" r="16" fill="var(--or)"/><circle cx="230" cy="70" r="16" fill="var(--paper)"/><circle cx="230" cy="150" r="16" fill="var(--paper)"/><circle cx="380" cy="70" r="16" fill="var(--paper)"/><circle cx="380" cy="150" r="16" fill="var(--paper)"/><circle cx="540" cy="110" r="16" fill="var(--paper)"/></g>
+<g font-size="13" text-anchor="middle" fill="var(--ink)"><text x="85" y="115" fill="#fff">s</text><text x="230" y="75">a</text><text x="230" y="155">b</text><text x="380" y="75">c</text><text x="380" y="155">d</text><text x="540" y="115">t</text></g>
+</svg>
+<figcaption>BFS explores in bands. Every edge goes to the same band or the next one (never skips a band), which is exactly why the first discovery of a node is a shortest path. Dashed edges are non-tree edges that BFS ignores because the target was already discovered.</figcaption>
+</figure>
+<p><strong>Invariant.</strong> At any moment the queue holds nodes of distance <span class="mono">d</span> followed by nodes of distance <span class="mono">d+1</span>, never more than two distinct values. Proof sketch: you pop a <span class="mono">d</span> node and push its undiscovered neighbours with <span class="mono">d+1</span> to the back. So pops come out in non-decreasing distance, and the first time a node is reached it is via a minimum-edge path.</p>
+<p><strong>Mark on enqueue, not on dequeue.</strong> If you mark visited only when popping, a node with many in-neighbours is pushed many times. On a dense grid that turns O(V) memory into O(E), and on a complete graph the queue holds V² entries.</p>
+<h3>Variants interviewers expect</h3>
+<ul>
+<li><strong>Multi-source BFS</strong>: push every source at distance 0 (rotting oranges, distance to nearest exit, "01 matrix"). Same O(V+E).</li>
+<li><strong>Level-by-level</strong>: process <span class="mono">len(q)</span> items per round when you need the depth (tree level order, minutes elapsed).</li>
+<li><strong>BFS over state</strong>: when constraints change what is reachable (keys collected, obstacles remaining, direction), the vertex is <span class="mono">(cell, state)</span>. Grid 40×40 with k=40 removable walls is 64,000 states, fine.</li>
+<li><strong>Bidirectional BFS</strong>: search from both ends and stop when frontiers meet. With branching factor b and distance d, cost drops from about b<sup>d</sup> to 2·b<sup>d/2</sup>. For b = 10, d = 6 that is 1,000,000 vs 2,000 nodes. Always expand the smaller frontier.</li>
+<li><strong>0-1 BFS</strong> (deque, edge weights 0 or 1) and Dijkstra for general non-negative weights: Graphs II.</li>
+</ul>
+
+<h2 id="dfs">DFS: colours, timestamps and edge types</h2>
+<figure class="fig">
+<svg viewBox="0 0 640 220" role="img" aria-label="DFS tree with tree, back, forward and cross edges">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker><marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--or)"/></marker></defs>
+<g stroke-width="2" fill="none">
+<line x1="120" y1="45" x2="70" y2="105" stroke="var(--ink)" marker-end="url(#ah)"/>
+<line x1="130" y1="45" x2="185" y2="105" stroke="var(--ink)" marker-end="url(#ah)"/>
+<line x1="60" y1="125" x2="60" y2="175" stroke="var(--ink)" marker-end="url(#ah)"/>
+<path d="M50 185 C 10 150, 40 60, 108 36" stroke="var(--or)" marker-end="url(#ao)"/>
+<path d="M140 40 C 230 60, 260 150, 205 183" stroke="var(--mute)" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+<line x1="180" y1="122" x2="78" y2="178" stroke="var(--mute)" stroke-dasharray="2 4" marker-end="url(#ah)"/>
+<line x1="195" y1="125" x2="195" y2="175" stroke="var(--ink)" marker-end="url(#ah)"/>
+</g>
+<g stroke="var(--ink)" stroke-width="1.5" fill="var(--paper)"><circle cx="125" cy="30" r="15"/><circle cx="60" cy="115" r="15"/><circle cx="195" cy="115" r="15"/><circle cx="60" cy="190" r="15"/><circle cx="195" cy="190" r="15"/></g>
+<g font-size="12" text-anchor="middle" fill="var(--ink)"><text x="125" y="34">u</text><text x="60" y="119">a</text><text x="195" y="119">b</text><text x="60" y="194">c</text><text x="195" y="194">d</text></g>
+<g font-size="13" fill="var(--ink)">
+<text x="300" y="40">solid: tree edge (to a WHITE node)</text>
+<text x="300" y="80" fill="var(--or)">orange: back edge (to a GREY ancestor) = cycle</text>
+<text x="300" y="120">dashed: forward edge (to a BLACK descendant)</text>
+<text x="300" y="160">dotted: cross edge (to a BLACK node in</text>
+<text x="300" y="178">another, finished subtree)</text>
+</g>
+</svg>
+<figcaption>In a directed graph, DFS classifies every edge by the colour of its target when it is examined. A directed graph has a cycle if and only if DFS finds a back edge.</figcaption>
+</figure>
+<ul>
+<li><strong>Three colours.</strong> WHITE = not discovered, GREY = on the current recursion stack, BLACK = all descendants finished. An edge to a GREY node closes a cycle, because GREY nodes are exactly the current root-to-u path.</li>
+<li><strong>Timestamps.</strong> Record <span class="mono">d[u]</span> (discover) and <span class="mono">f[u]</span> (finish). Parenthesis theorem: for any u, v the intervals [d,f] are either nested or disjoint. Nested means ancestor/descendant. This powers Euler-tour tricks for subtree queries.</li>
+<li><strong>Undirected graphs</strong> only have tree and back edges. The back-edge test becomes "neighbour is visited and is not my parent" (careful with parallel edges: track the edge id, not the parent vertex).</li>
+<li><strong>Recursion depth.</strong> Python's default limit is 1000 frames; raising it with <span class="mono">sys.setrecursionlimit</span> can still crash the C stack. Node's default stack (~1 MB) gives roughly ten thousand frames, depending on frame size. A path graph of 10<sup>5</sup> nodes kills recursive DFS in both. Use an explicit stack of <span class="mono">(node, next_neighbour_index)</span> pairs, as in the code below, to keep exact post-order semantics.</li>
+</ul>
+
+<h2 id="topo">Topological sort: two algorithms, one idea</h2>
+<p>A topological order lists vertices so every edge u → v has u before v. It exists if and only if the graph is a <strong>DAG</strong>.</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>Kahn (BFS-like)</th><th>DFS reverse post-order</th></tr></thead>
+<tbody>
+<tr><td>Idea</td><td>Repeatedly remove a node with in-degree 0</td><td>A node finishes only after everything it points to, so reverse finish order works</td></tr>
+<tr><td>Cycle signal</td><td>Fewer than V nodes output; the leftovers contain the cycle</td><td>Edge to a GREY node</td></tr>
+<tr><td>Lexicographically smallest order</td><td>Use a min-heap instead of a queue: O((V+E) log V)</td><td>Awkward</td></tr>
+<tr><td>Parallel scheduling</td><td>Natural: every in-degree-0 node is runnable now; layers = rounds</td><td>Not natural</td></tr>
+<tr><td>Is the order unique?</td><td>Yes iff the queue never holds more than one node (equivalently there is a Hamiltonian path)</td><td>Check consecutive pairs are edges</td></tr>
+</tbody></table></div>
+<p><strong>Longest path in a DAG</strong> (the critical path of a build or project) is a DP in topological order: <span class="mono">dist[v] = max(dist[v], dist[u] + w(u,v))</span>. In general graphs longest path is NP-hard; in DAGs it is O(V+E). Interviewers love this contrast.</p>
+<p>Python ships one in the standard library: <span class="mono">graphlib.TopologicalSorter</span> (3.9+), whose <span class="mono">get_ready()</span>/<span class="mono">done()</span> API is Kahn's algorithm designed for parallel workers, and it raises <span class="mono">CycleError</span> with the cycle.</p>
+
+<h2 id="cyc">Cycle detection, all the cases</h2>
+<div class="tbl"><table>
+<thead><tr><th>Graph</th><th>Method</th><th>Cost</th><th>Watch out</th></tr></thead>
+<tbody>
+<tr><td>Undirected, static</td><td>DFS/BFS: visited neighbour that is not the parent edge</td><td>O(V+E)</td><td>Parallel edges and self-loops</td></tr>
+<tr><td>Undirected, edges arriving</td><td>Union-find: union returns false when both ends share a root</td><td>O(E α(V))</td><td>Cannot handle deletions</td></tr>
+<tr><td>Directed</td><td>3-colour DFS (back edge) or Kahn leftovers</td><td>O(V+E)</td><td>A visited BLACK node is <em>not</em> a cycle</td></tr>
+<tr><td>Directed, need the cycle itself</td><td>Keep parents; walk back from u to v on the back edge</td><td>O(V+E)</td><td>Kahn tells you <em>that</em>, not <em>which</em></td></tr>
+<tr><td>Functional graph (out-degree 1)</td><td>Floyd tortoise and hare, or colouring</td><td>O(V), O(1) extra</td><td>Linked list cycle, "find the duplicate number"</td></tr>
+</tbody></table></div>
+<p>Deadlock detection is cycle detection on a <strong>wait-for graph</strong> (transaction → transaction it waits on). PostgreSQL only runs the check after a lock wait exceeds <span class="mono">deadlock_timeout</span> (default 1 s), because building and searching the graph on every wait would be costly and most waits resolve on their own.</p>
+
+<h2 id="dsu">Union-find (disjoint set union)</h2>
+<figure class="fig">
+<svg viewBox="0 0 640 220" role="img" aria-label="Path compression flattens a chain into a star">
+<g font-size="13" fill="var(--mute)"><text x="40" y="22">find(e) before: walk 4 hops</text><text x="370" y="22">after path compression: everyone points at the root</text></g>
+<g stroke="var(--ink)" stroke-width="1.6" fill="none">
+<line x1="80" y1="190" x2="80" y2="150"/><line x1="80" y1="130" x2="80" y2="110"/><line x1="80" y1="90" x2="80" y2="70"/><line x1="80" y1="50" x2="80" y2="45"/>
+<line x1="490" y1="50" x2="400" y2="170"/><line x1="490" y1="50" x2="450" y2="170"/><line x1="490" y1="50" x2="530" y2="170"/><line x1="490" y1="50" x2="580" y2="170"/>
+</g>
+<g stroke="var(--ink)" stroke-width="1.5" fill="var(--paper)"><circle cx="80" cy="200" r="12"/><circle cx="80" cy="140" r="12"/><circle cx="80" cy="100" r="12"/><circle cx="80" cy="60" r="12"/><circle cx="400" cy="180" r="12"/><circle cx="450" cy="180" r="12"/><circle cx="530" cy="180" r="12"/><circle cx="580" cy="180" r="12"/></g>
+<circle cx="80" cy="45" r="0"/>
+<g stroke="var(--or)" stroke-width="2" fill="var(--or-soft)"><circle cx="80" cy="40" r="13"/><circle cx="490" cy="40" r="13"/></g>
+<g font-size="12" text-anchor="middle" fill="var(--ink)"><text x="80" y="44">r</text><text x="80" y="64">a</text><text x="80" y="104">b</text><text x="80" y="144">c</text><text x="80" y="204">e</text><text x="490" y="44">r</text><text x="400" y="184">a</text><text x="450" y="184">b</text><text x="530" y="184">c</text><text x="580" y="184">e</text></g>
+<g font-size="13" fill="var(--ink)"><text x="130" y="100">union by size keeps trees</text><text x="130" y="118">O(log n) tall; compression</text><text x="130" y="136">flattens them as you query</text></g>
+</svg>
+<figcaption>Each set is a tree of parent pointers; the root names the set. Path compression rewrites every node on the find path to point at the root.</figcaption>
+</figure>
+<ul>
+<li><strong>Operations.</strong> <span class="mono">find(x)</span> follows parents to the root; <span class="mono">union(a,b)</span> links one root under the other.</li>
+<li><strong>Union by rank/size alone</strong>: tree height ≤ log₂ n, so O(log n) per op. <strong>Path compression alone</strong>: O(log n) amortized. <strong>Both</strong>: O(α(n)) amortized (Tarjan 1975), where α is the inverse Ackermann function, at most 4 for any n you will ever store. It is not O(1), and it is provably optimal for this problem in the pointer-machine model.</li>
+<li><strong>Path halving</strong> (<span class="mono">p[x] = p[p[x]]</span> in the loop) gets the same bound without recursion or a second pass.</li>
+<li><strong>Measured below</strong>: 20,000 chain unions plus 20,000 queries take about 5 s with naive linking and under 10 ms with both optimizations, on one laptop core in CPython. Your numbers will differ; the ratio (hundreds of times) will not.</li>
+<li><strong>Limits.</strong> No efficient delete or split. For offline problems, reverse time (process deletions as insertions backwards) or use DSU with rollback (union by size, no compression) plus divide and conquer over time.</li>
+<li><strong>Uses</strong>: Kruskal's MST, connected components with streaming edges, accounts merge, percolation, image segmentation, equivalence of type variables in unification, "number of islands II".</li>
+</ul>
+
+<h2 id="scc">Strongly connected components, briefly</h2>
+<p>In a directed graph, an SCC is a maximal set where every node reaches every other. Collapsing each SCC to a single node always yields a DAG (the <strong>condensation</strong>), so "find SCCs, then topo-sort the condensation" turns many cyclic problems into DAG problems: 2-SAT, finding which services sit in a circular dependency, minimum edges to make a graph strongly connected (max(#sources, #sinks) of the condensation, if it has more than one node).</p>
+<ul>
+<li><strong>Kosaraju</strong>: DFS for finish order, then DFS on the reversed graph in decreasing finish order. Two passes, easy to get right.</li>
+<li><strong>Tarjan (1972)</strong>: one DFS with <span class="mono">low[u]</span> = smallest discovery time reachable via the subtree plus one back edge; an SCC root has <span class="mono">low[u] == d[u]</span>. Same lowlink idea finds bridges and articulation points in undirected graphs.</li>
+</ul>
+
+<h2 id="prod">Trade-offs, failure modes and real systems</h2>
+<ul>
+<li><strong>Build tools and package managers</strong> (make, Bazel, npm, pip resolvers, Terraform) build a dependency DAG, topo-sort it, and run every in-degree-zero node in parallel. Terraform reports <span class="mono">Error: Cycle:</span> with the nodes involved; Go refuses to compile import cycles at all. A good cycle error names the cycle, which is why you keep parents.</li>
+<li><strong>Workflow engines</strong> (Airflow DAGs, CI pipelines, Spark stages) validate acyclicity at submit time and schedule with Kahn plus a worker pool. Critical path (longest path in the DAG) bounds the wall-clock time no matter how many workers you add.</li>
+<li><strong>Spreadsheets</strong> recompute dependent cells in topological order and flag circular references.</li>
+<li><strong>Social graphs make BFS explode.</strong> Facebook measured an average distance of 4.74 hops in 2011 and about 3.57 in 2016. With hundreds of friends per user, the frontier at depth 3 is a large fraction of the whole graph, so "friends within 3 hops" is not a BFS you run per request. Production systems precompute, cap fan-out, sample, or use bidirectional search.</li>
+<li><strong>Large-scale BFS</strong> is level-synchronous: Pregel-style supersteps, one per BFS level. Direction-optimizing BFS (Beamer et al., 2012) switches from top-down (frontier pushes to neighbours) to bottom-up (unvisited nodes look for any parent in the frontier) when the frontier is large, a big speed-up on low-diameter graphs and a standard trick on the Graph500 benchmark.</li>
+<li><strong>Recursive DFS in production</strong> is a latent crash: fine in tests with small graphs, stack overflow on the first long chain. Iterative or bounded-depth only.</li>
+<li><strong>Visited sets on huge or infinite graphs</strong> (web crawlers, state spaces): memory is the binding constraint. Use a Bloom filter for "probably seen" or hash states compactly, and accept rare false positives.</li>
+</ul>
+
+<h2 id="map">Pattern map: which tool for which problem</h2>
+<div class="tbl"><table>
+<thead><tr><th>Problem signal</th><th>Tool</th><th>Classic examples</th></tr></thead>
+<tbody>
+<tr><td>Fewest steps, unweighted</td><td>BFS (multi-source if many starts)</td><td>Word Ladder, Rotting Oranges, 01 Matrix, Shortest Path in Binary Matrix</td></tr>
+<tr><td>Fewest steps with extra constraint</td><td>BFS over (node, state)</td><td>Shortest Path with Obstacle Elimination, Shortest Path to Get All Keys</td></tr>
+<tr><td>Count or label regions</td><td>DFS/BFS flood fill, or DSU</td><td>Number of Islands, Max Area of Island, Surrounded Regions</td></tr>
+<tr><td>Regions while cells or edges are added</td><td>DSU</td><td>Number of Islands II, Accounts Merge, Redundant Connection</td></tr>
+<tr><td>"Prerequisites", "order", "before"</td><td>Topological sort</td><td>Course Schedule I/II, Alien Dictionary, Parallel Courses</td></tr>
+<tr><td>Can it be done at all with dependencies</td><td>Cycle detection</td><td>Course Schedule, Find Eventual Safe States</td></tr>
+<tr><td>Two groups, conflicts</td><td>Bipartite check (2-colouring)</td><td>Is Graph Bipartite, Possible Bipartition</td></tr>
+<tr><td>Copy or explore a structure</td><td>DFS/BFS with old→new map</td><td>Clone Graph</td></tr>
+<tr><td>Ratios or equalities between variables</td><td>Weighted DSU, or DFS on a weighted graph</td><td>Evaluate Division, Satisfiability of Equality Equations</td></tr>
+<tr><td>Mutual reachability, cycles in directed graph</td><td>SCC (Tarjan/Kosaraju)</td><td>Critical Connections (bridges), 2-SAT</td></tr>
+</tbody></table></div>
+
+<h2 id="code">Runnable code</h2>
+<p>Standard library only, Python 3.9+. Every traversal is iterative, so it handles 200,000-node chains. Save as <span class="mono">graphs.py</span> and run <span class="mono">python3 graphs.py</span>.</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>"""Graphs I: BFS, DFS, topological sort, cycle detection, union-find.
+Run: python3 graphs.py   (Python 3.9+, standard library only)
+"""
+from collections import deque, defaultdict
+import random, time, sys
+
+# ---------- representations ----------
+def adj_list(n, edges, directed=True):
+    g = [[] for _ in range(n)]
+    for u, v in edges:
+        g[u].append(v)
+        if not directed:
+            g[v].append(u)
+    return g
+
+# ---------- BFS: shortest path in an unweighted graph ----------
+def bfs(g, src):
+    dist = [-1] * len(g)
+    parent = [-1] * len(g)
+    dist[src] = 0
+    q = deque([src])
+    while q:
+        u = q.popleft()
+        for v in g[u]:
+            if dist[v] == -1:          # mark when ENQUEUED, not when popped
+                dist[v] = dist[u] + 1
+                parent[v] = u
+                q.append(v)
+    return dist, parent
+
+def path(parent, t):
+    out = []
+    while t != -1:
+        out.append(t)
+        t = parent[t]
+    return out[::-1]
+
+# Multi-source BFS on a grid: distance from every cell to the nearest '0'
+def grid_bfs(grid):
+    R, C = len(grid), len(grid[0])
+    d = [[-1] * C for _ in range(R)]
+    q = deque()
+    for r in range(R):
+        for c in range(C):
+            if grid[r][c] == 0:
+                d[r][c] = 0
+                q.append((r, c))
+    while q:
+        r, c = q.popleft()
+        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nr, nc = r + dr, c + dc
+            if 0 &lt;= nr &lt; R and 0 &lt;= nc &lt; C and d[nr][nc] == -1:
+                d[nr][nc] = d[r][c] + 1
+                q.append((nr, nc))
+    return d
+
+# ---------- DFS: iterative, three colours, directed cycle detection ----------
+WHITE, GREY, BLACK = 0, 1, 2
+
+def find_cycle_directed(g):
+    """Return one directed cycle as a list of nodes, or None. Iterative (no recursion limit)."""
+    n = len(g)
+    color = [WHITE] * n
+    parent = [-1] * n
+    for s in range(n):
+        if color[s] != WHITE:
+            continue
+        stack = [(s, 0)]              # (node, index of next neighbour to try)
+        color[s] = GREY
+        while stack:
+            u, i = stack[-1]
+            if i &lt; len(g[u]):
+                stack[-1] = (u, i + 1)
+                v = g[u][i]
+                if color[v] == WHITE:
+                    parent[v] = u
+                    color[v] = GREY
+                    stack.append((v, 0))
+                elif color[v] == GREY:  # back edge -&gt; cycle
+                    cyc = [v]
+                    x = u
+                    while x != v:
+                        cyc.append(x)
+                        x = parent[x]
+                    cyc.append(v)
+                    return cyc[::-1]
+            else:
+                color[u] = BLACK
+                stack.pop()
+    return None
+
+# ---------- topological sort ----------
+def topo_kahn(n, edges):
+    g = adj_list(n, edges)
+    indeg = [0] * n
+    for _, v in edges:
+        indeg[v] += 1
+    q = deque(i for i in range(n) if indeg[i] == 0)
+    order = []
+    while q:
+        u = q.popleft()
+        order.append(u)
+        for v in g[u]:
+            indeg[v] -= 1
+            if indeg[v] == 0:
+                q.append(v)
+    return order if len(order) == n else None   # None =&gt; cycle
+
+def topo_dfs(n, edges):
+    """Reverse post-order. Returns None on a cycle."""
+    g = adj_list(n, edges)
+    color = [WHITE] * n
+    post = []
+    for s in range(n):
+        if color[s]:
+            continue
+        stack = [(s, 0)]
+        color[s] = GREY
+        while stack:
+            u, i = stack[-1]
+            if i &lt; len(g[u]):
+                stack[-1] = (u, i + 1)
+                v = g[u][i]
+                if color[v] == GREY:
+                    return None
+                if color[v] == WHITE:
+                    color[v] = GREY
+                    stack.append((v, 0))
+            else:
+                color[u] = BLACK
+                post.append(u)
+                stack.pop()
+    return post[::-1]
+
+# ---------- bipartite (2-colouring) with BFS ----------
+def is_bipartite(g):
+    side = [-1] * len(g)
+    for s in range(len(g)):
+        if side[s] != -1:
+            continue
+        side[s] = 0
+        q = deque([s])
+        while q:
+            u = q.popleft()
+            for v in g[u]:
+                if side[v] == -1:
+                    side[v] = side[u] ^ 1
+                    q.append(v)
+                elif side[v] == side[u]:
+                    return False
+    return True
+
+# ---------- union-find (disjoint set union) ----------
+class DSU:
+    def __init__(self, n):
+        self.p = list(range(n))
+        self.sz = [1] * n
+        self.sets = n
+
+    def find(self, x):                 # iterative path halving
+        p = self.p
+        while p[x] != x:
+            p[x] = p[p[x]]
+            x = p[x]
+        return x
+
+    def union(self, a, b):             # union by size
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False               # already connected -&gt; this edge closes a cycle
+        if self.sz[ra] &lt; self.sz[rb]:
+            ra, rb = rb, ra
+        self.p[rb] = ra
+        self.sz[ra] += self.sz[rb]
+        self.sets -= 1
+        return True
+
+class NaiveDSU(DSU):                   # no rank, no compression: for the benchmark
+    def find(self, x):
+        while self.p[x] != x:
+            x = self.p[x]
+        return x
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False
+        self.p[ra] = rb                # always hang left under right
+        self.sets -= 1
+        return True
+
+def redundant_edge(n, edges):
+    d = DSU(n)
+    for u, v in edges:
+        if not d.union(u, v):
+            return (u, v)
+    return None
+
+# ---------- strongly connected components (Kosaraju, iterative) ----------
+def scc(n, edges):
+    g = adj_list(n, edges)
+    rg = adj_list(n, [(v, u) for u, v in edges])
+    seen, order = [False] * n, []
+    for s in range(n):
+        if seen[s]:
+            continue
+        seen[s] = True
+        st = [(s, 0)]
+        while st:
+            u, i = st[-1]
+            if i &lt; len(g[u]):
+                st[-1] = (u, i + 1)
+                v = g[u][i]
+                if not seen[v]:
+                    seen[v] = True
+                    st.append((v, 0))
+            else:
+                order.append(u)
+                st.pop()
+    comp = [-1] * n
+    c = 0
+    for s in reversed(order):
+        if comp[s] != -1:
+            continue
+        comp[s] = c
+        st = [s]
+        while st:
+            u = st.pop()
+            for v in rg[u]:
+                if comp[v] == -1:
+                    comp[v] = c
+                    st.append(v)
+        c += 1
+    return c, comp
+
+# ---------- demo ----------
+if __name__ == "__main__":
+    print("== BFS shortest path (unweighted) ==")
+    g = adj_list(7, [(0, 1), (0, 2), (1, 3), (2, 3), (3, 4), (4, 5), (2, 6), (6, 5)], directed=False)
+    dist, par = bfs(g, 0)
+    print("dist from 0:", dist)
+    print("path 0-&gt;5:", path(par, 5))
+
+    print("\n== multi-source grid BFS (distance to nearest 0) ==")
+    for row in grid_bfs([[0, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 0]]):
+        print(" ", row)
+
+    print("\n== topological sort: course schedule ==")
+    courses = ["intro", "ds", "algos", "os", "db", "distsys"]
+    prereq = [(0, 1), (1, 2), (0, 3), (1, 4), (3, 5), (4, 5), (2, 5)]
+    print("Kahn:", [courses[i] for i in topo_kahn(6, prereq)])
+    print("DFS :", [courses[i] for i in topo_dfs(6, prereq)])
+    bad = prereq + [(5, 1)]
+    print("with distsys -&gt; ds added, Kahn returns:", topo_kahn(6, bad))
+    print("cycle found by 3-colour DFS:", [courses[i] for i in find_cycle_directed(adj_list(6, bad))])
+
+    print("\n== bipartite ==")
+    print("even cycle C4:", is_bipartite(adj_list(4, [(0, 1), (1, 2), (2, 3), (3, 0)], False)))
+    print("odd cycle C5 :", is_bipartite(adj_list(5, [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)], False)))
+
+    print("\n== union-find: redundant connection ==")
+    print("edge that closes a cycle:", redundant_edge(5, [(0, 1), (1, 2), (2, 3), (1, 3), (3, 4)]))
+
+    print("\n== SCC (Kosaraju) ==")
+    k, comp = scc(8, [(0, 1), (1, 2), (2, 0), (2, 3), (3, 4), (4, 5), (5, 3), (6, 5), (6, 7), (7, 6)])
+    print(k, "components:", comp)
+
+    print("\n== benchmark: DSU with vs without path compression + union by size ==")
+    n = 20000
+    ops = [(i, i + 1) for i in range(n - 1)]          # chain unions: worst case for naive
+    random.seed(7)
+    queries = [(random.randrange(n), random.randrange(n)) for _ in range(20000)]
+    for cls in (NaiveDSU, DSU):
+        d = cls(n)
+        t = time.perf_counter()
+        for a, b in ops:
+            d.union(a, b)
+        for a, b in queries:
+            d.find(a) == d.find(b)
+        print(f"  {cls.__name__:8s} {time.perf_counter() - t:7.3f} s  sets={d.sets}")
+
+    print("\n== recursion trap ==")
+    deep = adj_list(200000, [(i, i + 1) for i in range(199999)])
+    print("  default recursion limit:", sys.getrecursionlimit())
+    print("  iterative DFS on a 200,000-node path finds cycle:", find_cycle_directed(deep))
+</code></pre>
+<p>Output from a real run (benchmark timings vary by machine):</p>
+<pre><code>== BFS shortest path (unweighted) ==
+dist from 0: [0, 1, 1, 2, 3, 3, 2]
+path 0-&gt;5: [0, 2, 6, 5]
+
+== multi-source grid BFS (distance to nearest 0) ==
+  [0, 1, 2, 2]
+  [1, 2, 2, 1]
+  [2, 2, 1, 0]
+
+== topological sort: course schedule ==
+Kahn: ['intro', 'ds', 'os', 'algos', 'db', 'distsys']
+DFS : ['intro', 'os', 'ds', 'db', 'algos', 'distsys']
+with distsys -&gt; ds added, Kahn returns: None
+cycle found by 3-colour DFS: ['ds', 'algos', 'distsys', 'ds']
+
+== bipartite ==
+even cycle C4: True
+odd cycle C5 : False
+
+== union-find: redundant connection ==
+edge that closes a cycle: (1, 3)
+
+== SCC (Kosaraju) ==
+3 components: [1, 1, 1, 2, 2, 2, 0, 0]
+
+== benchmark: DSU with vs without path compression + union by size ==
+  NaiveDSU   5.318 s  sets=1
+  DSU        0.007 s  sets=1
+
+== recursion trap ==
+  default recursion limit: 1000
+  iterative DFS on a 200,000-node path finds cycle: None</code></pre>
+<p>Notice: the two topological orders differ and both are valid; Kahn returns <span class="mono">None</span> on the cycle but the colour DFS names it (<span class="mono">ds → algos → distsys → ds</span>); and the naive DSU is hundreds of times slower on a chain.</p>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"DFS finds shortest paths."</strong> Only in trees. In graphs, the first DFS path to a node is arbitrary.</li>
+<li><strong>Marking visited on dequeue in BFS.</strong> Still correct but duplicates nodes in the queue, blowing memory to O(E).</li>
+<li><strong>Using "visited and not parent" on a directed graph.</strong> It reports cycles in DAGs (two paths into the same node). Directed graphs need GREY vs BLACK.</li>
+<li><strong>Using one boolean visited array for directed cycle detection.</strong> Same bug: you must distinguish "on the current path" from "finished".</li>
+<li><strong>Saying topological order is unique.</strong> Usually many exist; uniqueness needs a Hamiltonian path.</li>
+<li><strong>Forgetting disconnected parts.</strong> Loop over every vertex as a possible start for components, cycle detection and topo sort.</li>
+<li><strong>Calling union-find O(1).</strong> It is O(α(n)) amortized, and only with both optimizations. Without union by size, path compression alone is O(log n) amortized.</li>
+<li><strong>Using DSU on directed reachability.</strong> DSU models an equivalence relation (symmetric); directed reachability is not.</li>
+<li><strong>Depth-limited DFS with a plain visited set.</strong> A node first reached at depth 5 may later be reachable at depth 2; with a depth limit you must store the best depth, or use BFS.</li>
+<li><strong>Recursion in Python or JS on inputs up to 10<sup>5</sup>.</strong> Mention the stack limit and give the iterative version unprompted. Interviewers notice.</li>
+<li><strong>Adjacency matrix by default.</strong> O(V²) memory for 10<sup>5</sup> nodes is 10<sup>10</sup> cells. State V and E first.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Course scheduler with diagnostics.</strong> Given courses and prerequisite pairs, print the lexicographically smallest valid order (Kahn with a heap). If none exists, print one actual cycle as names, like <span class="mono">ds → algos → distsys → ds</span>. Test on 10<sup>5</sup> courses in a chain to prove you are iterative.</li>
+<li><strong>Online islands.</strong> Start with an empty 1000×1000 sea. Add 200,000 random land cells one at a time and report the island count after each addition using DSU. Then time the naive approach (re-run BFS flood fill every 1,000 additions) and explain the gap with complexity.</li>
+<li><strong>A tiny parallel task runner.</strong> Input: tasks with durations and dependencies. Compute (a) the critical path length with unlimited workers via DP in topological order, (b) the makespan with k workers by simulating Kahn with a ready queue and a min-heap of finishing times, and (c) reject cyclic input at submit time with the cycle named. Compare (a) and (b) for k = 1, 2, 4, 8.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Cormen, Leiserson, Rivest, Stein, <em>Introduction to Algorithms</em> (4th ed.), chapters on elementary graph algorithms and on data structures for disjoint sets. Proofs of the white-path and parenthesis theorems.</li>
+<li>Robert Tarjan, "Depth-first search and linear graph algorithms", <em>SIAM Journal on Computing</em>, 1972. SCCs and biconnectivity with lowlinks.</li>
+<li>Robert Tarjan, "Efficiency of a good but not linear set union algorithm", <em>Journal of the ACM</em>, 1975. The inverse Ackermann bound.</li>
+<li>A. B. Kahn, "Topological sorting of large networks", <em>Communications of the ACM</em>, 1962.</li>
+<li>Sedgewick and Wayne, <em>Algorithms</em> (4th ed.), chapter 4 (graphs) and section 1.5 (union-find), with code at algs4.cs.princeton.edu.</li>
+<li>Scott Beamer, Krste Asanović, David Patterson, "Direction-optimizing breadth-first search", SC 2012.</li>
+<li>Backstrom et al., "Four degrees of separation" (2012), and Facebook Research, "Three and a half degrees of separation" (2016).</li>
+<li><a href="https://docs.python.org/3/library/graphlib.html">Python graphlib documentation</a> and <a href="https://cp-algorithms.com/data_structures/disjoint_set_union.html">cp-algorithms: disjoint set union</a>.</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const NODES=[["A",70,70],["B",220,45],["C",220,165],["D",380,60],["E",380,190],["F",540,95],["G",70,215],["H",540,225]];
+const EDGES=[[0,1],[0,2],[6,2],[1,3],[2,3],[2,4],[3,5],[4,5],[4,7],[6,4]];
+const N=NODES.length, adj=NODES.map(()=>[]);
+EDGES.forEach(([u,v])=>adj[u].push(v));
+const nm=i=>NODES[i][0];
+const list=a=>"["+a.map(nm).join(", ")+"]";
+
+function snap(steps,col,fr,ord,tree,active,note,extra){steps.push({col:col.slice(),fr:fr.slice(),ord:ord.slice(),tree:tree.slice(),active,note,extra:extra?extra.slice():null});}
+
+function bfsSteps(){const S=[],col=Array(N).fill(0),q=[0],ord=[],tree=[],dist=Array(N).fill(-1);col[0]=1;dist[0]=0;
+ snap(S,col,q,ord,tree,-1,"Start: A is discovered at distance 0 and enqueued.");
+ while(q.length){const u=q.shift();ord.push(u);const found=[];
+  for(const v of adj[u]){if(col[v]===0){col[v]=1;dist[v]=dist[u]+1;q.push(v);tree.push(u+"-"+v);found.push(v);}}
+  col[u]=2;
+  snap(S,col,q,ord,tree,u,"Dequeue "+nm(u)+" (distance "+dist[u]+"). "+(found.length?"Discover "+found.map(v=>nm(v)+" at distance "+dist[v]).join(", ")+"; mark them now, on enqueue.":"No undiscovered neighbours."));}
+ snap(S,col,[],ord,tree,-1,"Queue empty. Distances are shortest: D at 2, F and H at 3. G was never reachable from A.");return S;}
+
+function dfsSteps(){const S=[],col=Array(N).fill(0),st=[[0,0]],ord=[0],tree=[];col[0]=1;
+ snap(S,col,[0],ord,tree,0,"Start: A turns grey and goes on the stack.");
+ while(st.length){const top=st[st.length-1],u=top[0];
+  if(top[1]<adj[u].length){const v=adj[u][top[1]++];
+   if(col[v]===0){col[v]=1;st.push([v,0]);ord.push(v);tree.push(u+"-"+v);snap(S,col,st.map(x=>x[0]),ord,tree,v,"Edge "+nm(u)+" → "+nm(v)+" is a tree edge: go deeper. Grey nodes are the current path.");}
+   else{snap(S,col,st.map(x=>x[0]),ord,tree,u,"Edge "+nm(u)+" → "+nm(v)+" hits a "+(col[v]===1?"GREY node: back edge, cycle!":"BLACK node: forward or cross edge, not a cycle."));}}
+  else{col[u]=2;st.pop();snap(S,col,st.map(x=>x[0]),ord,tree,u,nm(u)+" finishes (black). Finish order so far gives reverse topological order.");}}
+ snap(S,col,[],ord,tree,-1,"Done. No grey-to-grey edge was seen, so the reachable part is acyclic.");return S;}
+
+function kahnSteps(){const S=[],indeg=Array(N).fill(0);EDGES.forEach(([,v])=>indeg[v]++);
+ const col=Array(N).fill(0),q=[],ord=[],tree=[];for(let i=0;i<N;i++)if(indeg[i]===0){q.push(i);col[i]=1;}
+ snap(S,col,q,ord,tree,-1,"In-degrees computed. Sources (in-degree 0): "+list(q)+". Small numbers show remaining in-degree.",indeg);
+ while(q.length){const u=q.shift();ord.push(u);const freed=[];
+  for(const v of adj[u]){indeg[v]--;tree.push(u+"-"+v);if(indeg[v]===0){q.push(v);col[v]=1;freed.push(v);}}
+  col[u]=2;snap(S,col,q,ord,tree,u,"Output "+nm(u)+" and delete its out-edges. "+(freed.length?"Now in-degree 0: "+freed.map(nm).join(", ")+".":"Nothing new became free."),indeg);}
+ snap(S,col,[],ord,tree,-1,"All "+N+" nodes output, so the graph is a DAG. With a cycle, some nodes would never reach in-degree 0.",indeg);return S;}
+
+const MODES={BFS:[bfsSteps,"Queue (FIFO)"],DFS:[dfsSteps,"Stack (current path, top on the right)"],KAHN:[kahnSteps,"Ready queue (in-degree 0)"]};
+let mode="BFS",steps=MODES.BFS[0](),k=0,timer=null;
+
+function draw(){const s=steps[k],sv=$("gsvg");let h='<defs><marker id="arr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker><marker id="arro" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--or)"/></marker></defs>';
+ for(const [u,v] of EDGES){const [,x1,y1]=NODES[u],[,x2,y2]=NODES[v],dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy),r=20;const t=s.tree.includes(u+"-"+v);
+  h+='<line x1="'+(x1+dx/L*r)+'" y1="'+(y1+dy/L*r)+'" x2="'+(x2-dx/L*(r+2))+'" y2="'+(y2-dy/L*(r+2))+'" stroke="'+(t?"var(--or)":"var(--mute)")+'" stroke-width="'+(t?3:1.5)+'" marker-end="url(#'+(t?"arro":"arr")+')"/>';}
+ NODES.forEach(([n,x,y],i)=>{const c=s.col[i],act=i===s.active;const fill=act?"var(--or)":c===2?"var(--ink)":c===1?"var(--or-soft)":"var(--paper)";const stroke=act||c===1?"var(--or)":"var(--ink)";const tc=act||c===2?"var(--bg)":"var(--ink)";
+  h+='<circle cx="'+x+'" cy="'+y+'" r="19" fill="'+fill+'" stroke="'+stroke+'" stroke-width="2"/><text x="'+x+'" y="'+(y+5)+'" text-anchor="middle" font-size="15" font-weight="600" fill="'+tc+'">'+n+'</text>';
+  if(s.extra)h+='<text x="'+(x+22)+'" y="'+(y-16)+'" font-size="12" fill="var(--mute)">'+s.extra[i]+'</text>';});
+ sv.innerHTML=h;$("fr").textContent=list(s.fr);$("ord").textContent=s.ord.length?s.ord.map(nm).join(" → "):"-";$("note").textContent="Step "+(k+1)+" of "+steps.length+". "+s.note;
+ $("bStep").disabled=k>=steps.length-1;}
+
+function stop(){if(timer){clearInterval(timer);timer=null;$("bPlay").textContent="Play";}}
+function setMode(m){stop();mode=m;steps=MODES[m][0]();k=0;$("frLab").textContent=MODES[m][1];for(const x of ["BFS","DFS","KAHN"])$("m"+x).setAttribute("aria-pressed",x===m);draw();}
+for(const x of ["BFS","DFS","KAHN"])$("m"+x).addEventListener("click",()=>setMode(x));
+$("bStep").addEventListener("click",()=>{stop();if(k<steps.length-1){k++;draw();}});
+$("bReset").addEventListener("click",()=>{stop();k=0;draw();});
+$("bPlay").addEventListener("click",()=>{if(timer){stop();return;}if(k>=steps.length-1)k=0;$("bPlay").textContent="Pause";timer=setInterval(()=>{if(k<steps.length-1){k++;draw();}else stop();},800);});
+setMode("BFS");
+
+$("cp").addEventListener("click",()=>{const t=$("src").textContent;try{navigator.clipboard.writeText(t).then(()=>{$("cp").textContent="Copied";},()=>{$("cp").textContent="Select and copy";});}catch(e){$("cp").textContent="Select and copy";}});
+
+const G=[
+["Junior","When do you choose BFS over DFS?","BFS when you need the fewest edges (shortest path in an unweighted graph, nearest X, level order) or want to stop at the first hit close to the source. DFS when you need structure that depends on finishing order: cycle detection in directed graphs, topological order, SCCs, bridges, backtracking over all paths. Both are O(V+E). Memory: BFS holds a whole frontier (can be huge on wide graphs); DFS holds one path (can be huge on deep graphs)."],
+["Junior","What is the time and space complexity of BFS with an adjacency list versus a matrix?","List: O(V+E) time, because each vertex is dequeued once and each edge examined once (twice if undirected). Matrix: O(V²) time because listing neighbours costs O(V) per vertex. Space is O(V) for visited plus the queue in both, plus the representation itself: O(V+E) vs O(V²)."],
+["Junior","Why does BFS give shortest paths in an unweighted graph?","The queue always contains nodes with distance d followed by d+1. Nodes are therefore dequeued in non-decreasing distance, and a node is first discovered from a neighbour at the smallest possible distance. Any shorter path would have made it discovered in an earlier layer. It breaks with weights, which is what Dijkstra fixes."],
+["Junior","How do you detect a cycle in an undirected graph?","DFS or BFS: if you reach an already visited vertex through an edge other than the one you came in on, there is a cycle. Track the parent edge id to handle parallel edges. Alternatively union-find over the edges: if both endpoints are already in the same set, that edge closes a cycle. Also: a connected undirected graph with E ≥ V has a cycle."],
+["Mid","Why doesn't the undirected cycle check work on directed graphs, and what does?","In a DAG two different paths can reach the same node (A→B→D and A→C→D). The undirected rule sees D visited and wrongly reports a cycle. Directed graphs need three states: GREY (on the current DFS path) and BLACK (finished). Only an edge into a GREY node is a back edge and therefore a cycle. Or run Kahn: if fewer than V nodes are output, there is a cycle."],
+["Mid","Compare Kahn's algorithm with DFS-based topological sort.","Both O(V+E). Kahn removes in-degree-zero nodes; it detects cycles by leftover nodes, gives the lexicographically smallest order with a min-heap, and maps directly to parallel scheduling because the ready set is exactly what can run now. DFS outputs reverse post-order; it detects cycles via back edges, finds the actual cycle easily, and composes with other DFS work (SCCs). DFS needs an iterative implementation for deep graphs."],
+["Mid","How do you check whether a topological order is unique?","Run Kahn: the order is unique if and only if the ready queue never holds more than one node. Equivalently, the DAG has a Hamiltonian path, i.e. every consecutive pair in the order is joined by an edge. This is the 'sequence reconstruction' problem."],
+["Mid","What do union by rank and path compression each buy you?","Union by rank or size alone keeps trees O(log n) tall, so O(log n) per op worst case. Path compression alone gives O(log n) amortized. Together the amortized cost per op is O(α(n)), the inverse Ackermann function, which is at most 4 for any realistic n. Path halving or splitting is an iterative variant with the same bound."],
+["Mid","Number of Islands: BFS/DFS or union-find?","For a static grid, flood fill with BFS or iterative DFS is simplest: O(R·C). Union-find wins when land arrives over time (Number of Islands II): each new cell unions with up to 4 neighbours, so k additions cost O(k α(n)) instead of re-scanning the grid each time. Also mention recursion depth: a 1000×1000 all-land grid breaks recursive DFS."],
+["Mid","How do you test if a graph is bipartite, and why does an odd cycle matter?","Two-colour with BFS or DFS: give neighbours the opposite colour; a conflict means not bipartite. A graph is bipartite if and only if it has no odd-length cycle, because walking an odd cycle alternating colours returns to the start with the wrong colour. Loop over every component."],
+["Senior","Word Ladder: how do you model it, and how do you make it fast?","Words are vertices; edges join words differing in one letter. Generating neighbours by trying 26 letters at each of L positions costs O(26·L) per word with a hash-set lookup, better than comparing against all N words. Or bucket by wildcard patterns like h*t. Then BFS for the shortest chain. Bidirectional BFS, always expanding the smaller frontier, turns roughly b^d work into 2·b^(d/2). To return all shortest ladders, BFS to build a parent DAG by levels, then DFS to enumerate paths."],
+["Senior","Shortest path in a grid where you may remove up to k obstacles. Approach?","BFS over the state (row, col, removals_left). The visited check must include the state, or keep best_remaining[r][c] and only revisit with strictly more removals left. States: R·C·(k+1). Early exit: if k ≥ R+C−2 the Manhattan distance is the answer. This 'augment the vertex with state' move is the general tool for keys, fuel, parity or direction constraints."],
+["Senior","What are strongly connected components and where do they show up?","Maximal sets of mutually reachable vertices in a directed graph. The condensation (one node per SCC) is a DAG, so you can topo-sort it. Uses: finding circular dependency groups among services or packages, 2-SAT (unsatisfiable if x and not-x share an SCC), simplifying graphs before DP, minimum edges to make a graph strongly connected. Algorithms: Kosaraju (two DFS passes, reversed graph) or Tarjan (one pass with lowlinks), both O(V+E)."],
+["Senior","Union-find can't delete. How do you handle connectivity with deletions?","If queries are known in advance, reverse time: start from the final graph and add edges backwards, answering queries in reverse. For mixed adds and deletes offline, use segment-tree-over-time with a DSU that supports rollback (union by size, no path compression, keep an undo stack): O(log n) per op times O(log q). Fully online dynamic connectivity needs heavier structures (link-cut or Euler tour trees, or Holm et al. polylog algorithms); in practice, systems often just recompute periodically."],
+["Staff","Design the scheduler for a CI system or workflow engine that runs task DAGs.","Validate at submit: topo sort, reject cycles with the cycle named. Execution is Kahn with a worker pool: keep in-degree counters in durable storage, enqueue ready tasks, decrement children atomically on completion (idempotently, since workers retry). The critical path (longest path in topo order by duration) lower-bounds wall time; schedule critical-path tasks first when workers are scarce. Handle failure policy (fail fast vs continue independent branches), caching by content hash of inputs (like Bazel), and dynamic DAGs where tasks add children. Observability: per-task queue time vs run time to show whether you need more workers or a shorter critical path."],
+["Staff","How would you run BFS on a graph with billions of edges that doesn't fit on one machine?","Partition vertices across machines (hash or a graph partitioner to cut fewer edges). Run level-synchronous BFS: each superstep expands the current frontier and sends messages for remote neighbours, Pregel-style; stop when the frontier is empty. Represent visited as a distributed bitmap. On low-diameter graphs, switch to bottom-up steps when the frontier is large (direction-optimizing BFS), which sharply cuts edge checks. Expect skew from high-degree vertices: split them or replicate. And question the requirement: social graphs reach most nodes within 4 or 5 hops, so many products need precomputation or sampling instead."],
+["Staff","How does a database detect deadlocks, and why not check on every lock wait?","Build a wait-for graph (transaction → transaction holding the lock it wants) and look for a cycle, then abort a victim (often the youngest or the one with least work). PostgreSQL waits deadlock_timeout (1 s default) before running the check, because most waits end quickly and the check takes locks on shared lock tables. Alternatives: timeouts only (simple, imprecise), or prevention schemes like wait-die and wound-wait that use timestamps so cycles can never form. In distributed databases the graph is spread across nodes, so detection uses edge-chasing probes or a central detector."],
+["Staff","When is DFS with a visited set wrong even though the graph is finite?","When you also limit depth or cost. A node first reached at depth 5 is marked visited, then a later depth-2 path is ignored and you miss nodes within the limit beyond it. Fix: store the best depth seen and revisit if the new depth is smaller, or use BFS, which reaches nodes at minimum depth first. Same issue with 'visited' in any search where the path to a node matters, such as constraint states or remaining budget."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["BFS on a graph with V vertices and E edges stored as an adjacency list runs in…",["O(V²)","O(V + E)","O(E log V)","O(V·E)"],1,"Each vertex dequeued once, each edge examined a bounded number of times."],
+["In BFS you should mark a node visited when…",["It is dequeued","It is enqueued","All neighbours are processed","Never; use a parent array"],1,"Marking on enqueue prevents duplicate entries in the queue."],
+["In directed DFS, which edge proves a cycle?",["Tree edge","Forward edge","Cross edge","Back edge (to a GREY node)"],3,"Back edges point to an ancestor on the current path."],
+["Kahn's algorithm outputs 7 of 9 nodes. This means…",["The graph is disconnected","The graph has a cycle","The order is not unique","There is a bug"],1,"Nodes on or behind a cycle never reach in-degree 0."],
+["The lexicographically smallest topological order is easiest with…",["DFS reverse post-order","Kahn using a min-heap","BFS from node 0","Union-find"],1,"Always pop the smallest ready node."],
+["Union-find with union by size and path compression costs, amortized per op…",["O(1)","O(log n)","O(α(n))","O(n)"],2,"Inverse Ackermann; at most 4 in practice but not formally constant."],
+["Which problem does union-find NOT fit?",["Redundant connection","Accounts merge","Directed reachability","Number of Islands II"],2,"DSU models symmetric relations; reachability in a directed graph is not one."],
+["A graph is bipartite iff it has no…",["Even cycle","Odd cycle","Self-loop only","Bridge"],1,"Alternating colours around an odd cycle conflict."],
+["Bidirectional BFS with branching factor 10 and distance 6 explores roughly…",["1,000,000 nodes","200,000 nodes","2,000 nodes","60 nodes"],2,"2 × 10³ instead of 10⁶."],
+["Longest path is NP-hard in general graphs but in a DAG it takes…",["O(2^V)","O(V + E)","O(V³)","O(E log V)"],1,"DP in topological order."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let s=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)s++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=s+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
