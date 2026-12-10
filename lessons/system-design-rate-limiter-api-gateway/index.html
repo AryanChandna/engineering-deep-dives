@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rate Limiter and API Gateway</title>
+<meta name="claude:search" content="An in-depth system design lesson on rate limiters and API gateways: fixed and sliding windows, token bucket, leaky bucket, GCRA, distributed limiting with Redis, and gateway architecture. An interactive simulator shows which requests each algorithm accepts or rejects under different traffic patterns, followed by diagrams, runnable Python, an interview question gauntlet, traps and a scored quiz. Also called a throttling or API rate limiting tutorial.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: a request timeline on a monitoring screen, each request a dot that passes or bounces
+   PICTURE: a live simulator plotting accepted vs rejected requests and the limiter's state
+   COLOUR and TYPE: aluminium ground, black ink, green pass, red 429, one orange state line; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams and tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.ctl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px}
+select{font:16px "Geist",sans-serif;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+.sim{position:relative;height:300px}
+.sim svg{position:absolute;inset:0;width:100%;height:100%}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:10px}
+.sum div{border:1px solid var(--rule);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.sum span{display:block;font-size:13px;color:var(--mute)}
+.sum strong{font:600 1.25rem "Geist Mono",monospace}
+.sum .hot strong{color:var(--or)}
+.leg{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin-top:8px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · system design · 10 Dec 2026</div>
+<h1>Design a rate limiter and API gateway</h1>
+<p class="lede">Every algorithm interviewers ask about, how each one actually behaves under bursts, and how to make the limit hold across a fleet of gateways without adding a network hop to every request. Pick an algorithm and a traffic pattern below and watch what gets through.</p>
+</header>
+
+<section class="hero" aria-label="Rate limiter simulator">
+<div class="ctl2">
+<label for="alg">Algorithm<select id="alg"><option value="fixed">Fixed window</option><option value="log">Sliding window log</option><option value="ctr">Sliding window counter</option><option value="tb" selected>Token bucket</option><option value="gcra">GCRA</option></select></label>
+<label for="pat">Traffic<select id="pat"><option value="edge">Burst at a window edge</option><option value="poisson" selected>Steady overload (25 req/s)</option><option value="spiky">Quiet, then a spike</option></select></label>
+<label for="rate">Limit: <span id="rateV">10</span> req/s, burst <span id="burstV">10</span><input type="range" id="rate" min="4" max="20" value="10"></label>
+</div>
+<div class="sim"><svg id="ssvg" role="img" aria-label="Timeline of accepted and rejected requests with the limiter's internal state"></svg></div>
+<div class="leg"><span><i style="background:var(--ok)"></i>accepted</span><span><i style="background:var(--bad)"></i>rejected (429)</span><span><i style="background:var(--or);border-radius:1px;height:3px"></i>limiter state (tokens left, or window count)</span><span><i style="background:var(--mute);border-radius:1px;height:3px"></i>worst 1 s window</span></div>
+<div class="sum">
+<div><span>Offered</span><strong id="sOff">0</strong></div>
+<div><span>Accepted</span><strong id="sAcc">0</strong></div>
+<div class="hot"><span>Worst 1-second window</span><strong id="sMax">0</strong></div>
+<div><span>Limit says</span><strong id="sLim">10</strong></div>
+</div>
+<p id="sNote" style="font-size:14px;color:var(--mute);margin:10px 0 0"></p>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#req">Requirements</a><a href="#alg2">Algorithms</a><a href="#cmp">Comparison</a><a href="#dist">Distributed</a><a href="#gw">API gateway</a><a href="#cap">Capacity</a><a href="#fail">Failure modes</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>A rate limiter decides, per request, whether a <strong>key</strong> (user, API key, IP, tenant, route) has used up its <strong>budget</strong> over some <strong>time scale</strong>. It exists for four different reasons, and naming which one you are solving is the first thing a strong candidate does:</p>
+<ul>
+<li><strong>Protect capacity</strong>: stop one client or a retry storm from overloading shared backends. This is load shedding, and it should look at the server's health, not just the client's count.</li>
+<li><strong>Fairness</strong>: noisy neighbours must not starve other tenants on a multi-tenant platform.</li>
+<li><strong>Cost and quotas</strong>: plans that say "1,000 requests per day" or "100k tokens per minute" for paid APIs and LLM endpoints.</li>
+<li><strong>Abuse</strong>: credential stuffing, scraping, enumeration. Usually keyed by IP, account and device, and often handled at the edge (CDN/WAF).</li>
+</ul>
+<p>The mental model: every algorithm is a different answer to <em>"how much memory per key am I willing to keep, and how exactly must the limit hold at every instant?"</em> Exactness costs memory (a log of timestamps); O(1) state costs some precision or allows bursts.</p>
+<div class="cx" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0">
+<div class="note" style="margin:0">Reject with <span class="mono">429 Too Many Requests</span> and a <span class="mono">Retry-After</span> header.</div>
+<div class="note" style="margin:0">Overload of the <em>server</em> is <span class="mono">503</span>, not 429.</div>
+<div class="note" style="margin:0">Decide in well under 1 ms at p99; it runs on every request.</div>
+</div>
+
+<h2 id="req">Requirements to state in an interview</h2>
+<div class="tbl"><table>
+<thead><tr><th>Question</th><th>Typical answer</th><th>Why it changes the design</th></tr></thead>
+<tbody>
+<tr><td>Key</td><td>API key + route; IP for anonymous</td><td>Cardinality sets memory: 10M keys × 16 B is small, × 800 B is not</td></tr>
+<tr><td>Rules</td><td>100/min per user, 10k/s per tenant, 5 concurrent per user</td><td>Concurrency limits need a decrement on completion, not just a counter</td></tr>
+<tr><td>Accuracy</td><td>Within a few percent is fine for most APIs</td><td>Allows O(1) approximate counters and local caching</td></tr>
+<tr><td>Scope</td><td>Global across all gateway nodes and regions?</td><td>Global exactness needs shared state, which needs a network hop</td></tr>
+<tr><td>Latency budget</td><td>&lt; 1 ms added at p99</td><td>Rules out a cross-region call per request</td></tr>
+<tr><td>Failure policy</td><td>Fail open if the limiter store is down</td><td>Availability of the API usually beats strict enforcement</td></tr>
+<tr><td>Scale</td><td>e.g. 1M req/s peak, 10M keys</td><td>Sizing of the counter store and sharding scheme</td></tr>
+</tbody></table></div>
+
+<h2 id="alg2">The algorithms, precisely</h2>
+<figure class="fig">
+<svg viewBox="0 0 640 190" role="img" aria-label="Fixed window boundary burst">
+<g stroke="var(--rule)"><line x1="40" y1="150" x2="610" y2="150"/></g>
+<g stroke="var(--ink)" stroke-width="1.5"><line x1="40" y1="40" x2="40" y2="160"/><line x1="320" y1="40" x2="320" y2="160"/><line x1="600" y1="40" x2="600" y2="160"/></g>
+<g font-size="13" fill="var(--mute)" text-anchor="middle"><text x="40" y="178">0 s</text><text x="320" y="178">1 s</text><text x="600" y="178">2 s</text><text x="180" y="34">window 1: limit 10</text><text x="460" y="34">window 2: limit 10</text></g>
+<g fill="var(--ok)"><circle cx="300" cy="140" r="5"/><circle cx="300" cy="128" r="5"/><circle cx="300" cy="116" r="5"/><circle cx="300" cy="104" r="5"/><circle cx="300" cy="92" r="5"/><circle cx="312" cy="140" r="5"/><circle cx="312" cy="128" r="5"/><circle cx="312" cy="116" r="5"/><circle cx="312" cy="104" r="5"/><circle cx="312" cy="92" r="5"/>
+<circle cx="328" cy="140" r="5"/><circle cx="328" cy="128" r="5"/><circle cx="328" cy="116" r="5"/><circle cx="328" cy="104" r="5"/><circle cx="328" cy="92" r="5"/><circle cx="340" cy="140" r="5"/><circle cx="340" cy="128" r="5"/><circle cx="340" cy="116" r="5"/><circle cx="340" cy="104" r="5"/><circle cx="340" cy="92" r="5"/></g>
+<rect x="180" y="70" width="280" height="80" fill="none" stroke="var(--or)" stroke-width="2" stroke-dasharray="6 4" rx="6"/>
+<text x="470" y="88" font-size="13" fill="var(--or)">any 1 s span here holds 20</text>
+</svg>
+<figcaption>Fixed windows reset counters at boundaries, so 10 requests just before and 10 just after a boundary all pass: twice the limit inside one second.</figcaption>
+</figure>
+<h3>1. Fixed window counter</h3>
+<p><span class="mono">key = user:floor(now/60)</span>; <span class="mono">INCR</span>; set TTL on first increment; reject if the count exceeds the limit. One integer per key, one Redis round trip. Flaw: up to 2× the limit across a boundary, and synchronized clients all retry at the top of the minute (a thundering herd at :00).</p>
+<h3>2. Sliding window log</h3>
+<p>Keep a sorted set of timestamps per key (Redis <span class="mono">ZADD</span>, <span class="mono">ZREMRANGEBYSCORE</span> to drop entries older than the window, <span class="mono">ZCARD</span> to count). Exact at every instant, but memory is O(limit) per key: a 1,000/hour limit stores up to 1,000 timestamps per user. Decide whether rejected requests are logged too: logging them punishes clients that keep hammering, which may be what you want.</p>
+<h3>3. Sliding window counter</h3>
+<p>Keep counts for the current and previous fixed windows and estimate: <span class="mono">estimate = prev × (1 − elapsed_fraction) + current</span>. O(1) memory, smooths the boundary problem, assumes requests in the previous window were evenly spread. Cloudflare reported that across 400 million requests only 0.003% were wrongly allowed or limited with this approach.</p>
+<figure class="fig">
+<svg viewBox="0 0 640 200" role="img" aria-label="Token bucket: tokens drip in at rate r, bucket holds B, each request takes one">
+<g fill="none" stroke="var(--ink)" stroke-width="2"><path d="M220 60 L220 170 Q220 180 230 180 L330 180 Q340 180 340 170 L340 60"/></g>
+<rect x="222" y="110" width="116" height="68" fill="var(--or-soft)"/>
+<g fill="var(--or)"><circle cx="245" cy="160" r="8"/><circle cx="268" cy="160" r="8"/><circle cx="291" cy="160" r="8"/><circle cx="314" cy="160" r="8"/><circle cx="256" cy="140" r="8"/><circle cx="279" cy="140" r="8"/><circle cx="302" cy="140" r="8"/><circle cx="279" cy="120" r="8"/><circle cx="280" cy="30" r="7"/></g>
+<line x1="280" y1="40" x2="280" y2="56" stroke="var(--or)" stroke-width="2" stroke-dasharray="3 3"/>
+<g font-size="13" fill="var(--ink)"><text x="300" y="34">refill r tokens/s (lazily, on read)</text><text x="352" y="100">capacity B: the largest burst</text><text x="352" y="150">each request spends 1 token</text><text x="352" y="168">(or its cost: tokens, bytes, units)</text><text x="40" y="110">empty bucket:</text><text x="40" y="128">429 + Retry-After =</text><text x="40" y="146">(1 − tokens) / r</text></g>
+</svg>
+<figcaption>Token bucket state is just (tokens, last_refill_time). Refill is computed on each request: tokens = min(B, tokens + (now − last) × r).</figcaption>
+</figure>
+<h3>4. Token bucket</h3>
+<p>Two parameters with clear meanings: long-run rate <strong>r</strong> and burst size <strong>B</strong>. In any window of length w it admits at most <span class="mono">B + r·w</span>, so a "10/s, burst 10" bucket can admit about 20 in one second after being idle. That is a feature: users get snappy bursts, and average rate still holds. Weighted costs are natural: an LLM API charges tokens per request, a bandwidth limiter charges bytes. AWS API Gateway, for example, throttles with token buckets (account defaults around 10,000 requests/s steady with a 5,000 burst per region).</p>
+<h3>5. Leaky bucket</h3>
+<p>Two different things share the name. As a <strong>meter</strong> it is equivalent to a token bucket. As a <strong>queue</strong> it delays requests and lets them out at a fixed rate, which <em>shapes</em> traffic: smooth output, added latency, bounded queue. NGINX <span class="mono">limit_req</span> is this queue: <span class="mono">burst=20</span> sets the queue size and <span class="mono">nodelay</span> serves the burst immediately while still counting it.</p>
+<h3>6. GCRA (generic cell rate algorithm)</h3>
+<p>A token bucket stored as a single timestamp: the <strong>theoretical arrival time</strong> (TAT). With emission interval <span class="mono">T = 1/r</span> and tolerance <span class="mono">τ = T·(B−1)</span>: allow if <span class="mono">max(TAT, now) − now ≤ τ</span>, then set <span class="mono">TAT = max(TAT, now) + T</span>. One number per key, no refill arithmetic, and the rejection tells you exactly when to retry. Born in ATM networks; used by libraries such as redis-cell.</p>
+
+<h2 id="cmp">Comparison</h2>
+<div class="tbl"><table>
+<thead><tr><th>Algorithm</th><th>State per key</th><th>Exact?</th><th>Bursts</th><th>Best for</th></tr></thead>
+<tbody>
+<tr><td>Fixed window</td><td>1 counter</td><td>No: up to 2× at edges</td><td>At window edges</td><td>Daily or monthly quotas, simplest possible</td></tr>
+<tr><td>Sliding log</td><td>O(limit) timestamps</td><td>Yes</td><td>None beyond limit</td><td>Low limits where exactness matters (login attempts)</td></tr>
+<tr><td>Sliding counter</td><td>2 counters</td><td>Approximate</td><td>Small</td><td>General API limits at large key counts</td></tr>
+<tr><td>Token bucket</td><td>2 numbers</td><td>Exact for its definition</td><td>Up to B, by design</td><td>APIs that want burst tolerance; weighted costs</td></tr>
+<tr><td>GCRA</td><td>1 timestamp</td><td>Same as token bucket</td><td>Up to B</td><td>Same, with minimal state; easy Retry-After</td></tr>
+<tr><td>Leaky queue</td><td>queue</td><td>Shapes output</td><td>Absorbed by delay</td><td>Smoothing traffic to a fragile backend</td></tr>
+<tr><td>Concurrency limit</td><td>in-flight count</td><td>Yes</td><td>n/a</td><td>Expensive requests (reports, LLM calls); needs release on finish or timeout</td></tr>
+</tbody></table></div>
+
+<h2 id="dist">Making it work across many gateway nodes</h2>
+<figure class="fig">
+<svg viewBox="0 0 640 230" role="img" aria-label="Gateway nodes with local caches syncing to a sharded Redis">
+<g fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5">
+<rect x="20" y="20" width="120" height="40" rx="8"/><rect x="20" y="80" width="120" height="40" rx="8"/><rect x="20" y="140" width="120" height="40" rx="8"/>
+<rect x="230" y="30" width="150" height="50" rx="8"/><rect x="230" y="100" width="150" height="50" rx="8"/><rect x="230" y="170" width="150" height="50" rx="8"/>
+<rect x="470" y="60" width="150" height="40" rx="8"/><rect x="470" y="130" width="150" height="40" rx="8"/></g>
+<g stroke="var(--mute)" stroke-width="1.5" fill="none"><line x1="140" y1="40" x2="230" y2="55"/><line x1="140" y1="100" x2="230" y2="125"/><line x1="140" y1="160" x2="230" y2="195"/><line x1="140" y1="40" x2="230" y2="125"/><line x1="140" y1="160" x2="230" y2="125"/></g>
+<g stroke="var(--or)" stroke-width="2" fill="none" stroke-dasharray="5 4"><line x1="380" y1="55" x2="470" y2="80"/><line x1="380" y1="125" x2="470" y2="80"/><line x1="380" y1="125" x2="470" y2="150"/><line x1="380" y1="195" x2="470" y2="150"/></g>
+<g font-size="13" fill="var(--ink)" text-anchor="middle"><text x="80" y="45">clients</text><text x="80" y="105">clients</text><text x="80" y="165">clients</text><text x="305" y="52">gateway 1</text><text x="305" y="68" font-size="12" fill="var(--mute)">local bucket cache</text><text x="305" y="122">gateway 2</text><text x="305" y="138" font-size="12" fill="var(--mute)">local bucket cache</text><text x="305" y="192">gateway 3</text><text x="305" y="208" font-size="12" fill="var(--mute)">local bucket cache</text><text x="545" y="85">Redis shard A</text><text x="545" y="155">Redis shard B</text></g>
+<text x="400" y="225" font-size="12" fill="var(--or)">Lua script per decision, or batched sync</text>
+</svg>
+<figcaption>Requests for the same key land on different gateways, so the count must be shared, or each gateway must own a slice of the budget.</figcaption>
+</figure>
+<ol>
+<li><strong>Central store, atomic script.</strong> Each decision runs one Redis Lua script (read state, compute, write, set TTL) so read-modify-write is atomic without locks. Shard keys across Redis nodes by hashing the rate-limit key. Cost: one in-region round trip, typically a few hundred microseconds to 1 ms. Use the store's clock (Redis <span class="mono">TIME</span> inside the script) so gateway clock skew doesn't matter.</li>
+<li><strong>Split the budget.</strong> Each of N nodes enforces limit/N locally. Zero network calls, but skewed load wastes budget: in the simulation below, a node carrying 70% of traffic is throttled at 25/s while others idle, so only 85 of 100/s are used. Works when a load balancer hashes keys to nodes (consistent hashing on API key), which makes one node own each key.</li>
+<li><strong>Local with periodic sync.</strong> Nodes count locally and push deltas or pull global totals every 100 ms to 1 s. Fast and nearly accurate; can overshoot by up to roughly (nodes × per-node spend) during one sync interval. This is the usual production compromise for high-volume limits.</li>
+<li><strong>Two tiers.</strong> Envoy's model: a cheap <em>local</em> rate limit filter on every proxy to shed obvious floods, plus a <em>global</em> rate limit service (gRPC, backed by Redis) for precise per-tenant rules.</li>
+</ol>
+<p><strong>Multi-region.</strong> Exact global limits across regions need a cross-region call per request (tens to hundreds of ms): almost never worth it. Give each region its own budget, rebalance periodically from observed demand, and accept small overshoot.</p>
+
+<h2 id="gw">The API gateway around it</h2>
+<p>A gateway is the single front door for many services. Rate limiting is one stage in a pipeline; the rest is what interviewers probe next.</p>
+<div class="tbl"><table>
+<thead><tr><th>Stage</th><th>What it does</th><th>Design notes</th></tr></thead>
+<tbody>
+<tr><td>Edge (CDN/WAF)</td><td>TLS, DDoS absorption, bot and IP rules</td><td>Cheapest place to drop junk traffic</td></tr>
+<tr><td>L4/L7 load balancer</td><td>Spreads connections over gateway nodes</td><td>Consistent hashing on API key if you want key affinity</td></tr>
+<tr><td>Authentication</td><td>API key lookup, JWT verification, mTLS</td><td>Cache key metadata (plan, limits) locally with a short TTL</td></tr>
+<tr><td>Rate limit / quota</td><td>Per key, route, tenant; concurrency limits</td><td>Authenticate first so you limit the real identity, but keep a pre-auth IP limit</td></tr>
+<tr><td>Routing</td><td>Path and header based to upstream services</td><td>Config pushed from a control plane; data plane never blocks on it</td></tr>
+<tr><td>Resilience</td><td>Timeouts, retries with budgets, circuit breakers</td><td>Retry budgets (e.g. at most 10% extra) prevent retry storms</td></tr>
+<tr><td>Transform and cache</td><td>Header rewrite, response caching, compression</td><td>Cache only idempotent GETs with explicit keys</td></tr>
+<tr><td>Observability</td><td>Access logs, metrics per route and key, traces</td><td>Emit limiter decisions as metrics: allowed, limited, failed-open</td></tr>
+</tbody></table></div>
+<p><strong>Control plane vs data plane.</strong> Rules and routes live in a config service and are pushed to gateways (Envoy xDS, Kong's database or declarative config). The request path reads only in-memory config, so a config outage never takes the API down.</p>
+<p><strong>Tell the client.</strong> Return <span class="mono">429</span> with <span class="mono">Retry-After</span>, and limit headers such as <span class="mono">RateLimit-Limit</span>, <span class="mono">RateLimit-Remaining</span>, <span class="mono">RateLimit-Reset</span> (IETF draft) or the common <span class="mono">X-RateLimit-*</span> variants. GitHub's REST API, for instance, publishes 5,000 requests per hour for authenticated users and 60 per hour unauthenticated, with these headers on every response.</p>
+
+<h2 id="cap">Back-of-envelope capacity</h2>
+<div class="tbl"><table>
+<thead><tr><th>Quantity</th><th>Estimate</th></tr></thead>
+<tbody>
+<tr><td>Peak traffic</td><td class="n">1,000,000 req/s</td></tr>
+<tr><td>Limiter calls if every request hits Redis</td><td class="n">1,000,000 ops/s</td></tr>
+<tr><td>One Redis shard running small Lua scripts</td><td class="n">~50k-100k ops/s (single-threaded command execution)</td></tr>
+<tr><td>Shards needed (with 2× headroom)</td><td class="n">~20-40 primaries + replicas</td></tr>
+<tr><td>State for 10M keys, token bucket</td><td class="n">10M × ~100 B with Redis overhead ≈ 1 GB</td></tr>
+<tr><td>Same with sliding log, limit 100</td><td class="n">10M × 100 × ~60 B in a sorted set ≈ 60 GB</td></tr>
+<tr><td>With local caching and 100 ms sync</td><td class="n">Redis load drops to sync traffic: keys active per node × 10/s</td></tr>
+</tbody></table></div>
+<p>The point to make out loud: per-request central checks are affordable at this scale, but local caching turns the limiter from a per-request dependency into background traffic, which improves both latency and blast radius.</p>
+
+<h2 id="fail">Trade-offs and failure modes</h2>
+<ul>
+<li><strong>Limiter store down.</strong> Fail open (allow, log, alert) for most APIs; fail closed only where abuse is worse than downtime, like login or SMS sending. Always set a tight timeout (a few ms) on the limiter call.</li>
+<li><strong>Retry storms.</strong> Clients that retry 429s immediately multiply load. Send Retry-After, document exponential backoff with jitter, and enforce retry budgets in your own SDKs and gateways.</li>
+<li><strong>Synchronized resets.</strong> Fixed windows aligned to wall-clock minutes make everyone retry at :00. Sliding counters, token buckets or per-key window offsets spread it out.</li>
+<li><strong>Hot keys.</strong> One enormous tenant concentrates load on one Redis shard. Give big tenants local pre-allocated budget slices, or split their key into sub-keys.</li>
+<li><strong>Counting the wrong thing.</strong> Request count is a poor proxy when costs vary 1000× (an LLM call with 100k tokens vs 10). Charge by cost units, and add concurrency limits for long requests.</li>
+<li><strong>Rate limits are not load shedding.</strong> Stripe described four limiters in production: a request-rate limiter, a concurrent-request limiter, a fleet-usage load shedder that reserves capacity for critical traffic, and a worker-utilization load shedder. Only the first two are per-client; the last two look at server health. The Google SRE book's chapter on handling overload makes the same split, including client-side adaptive throttling.</li>
+<li><strong>IP keys behind NAT.</strong> Thousands of mobile users can share one carrier IP; pure IP limits block them together. Combine IP with account and device signals.</li>
+</ul>
+
+<h2 id="code">Runnable code</h2>
+<p>Standard library only. Five limiters on identical traffic with a simulated clock, plus the leaky-bucket queue and the distributed strategies. Save as <span class="mono">rate_limiter.py</span> and run <span class="mono">python3 rate_limiter.py</span>.</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>"""Rate limiting algorithms, compared on the same traffic with a simulated clock.
+Run: python3 rate_limiter.py   (Python 3.9+, standard library only)
+"""
+import math, random
+from collections import deque
+
+# Every limiter answers allow(t) -&gt; bool, where t is time in seconds.
+# Policy for all: 10 requests per 1-second window (rate 10/s), burst 10.
+
+class FixedWindow:
+    def __init__(self, limit, window):
+        self.limit, self.window = limit, window
+        self.win_start, self.count = None, 0
+    def allow(self, t):
+        w = math.floor(t / self.window)
+        if w != self.win_start:
+            self.win_start, self.count = w, 0
+        if self.count &lt; self.limit:
+            self.count += 1
+            return True
+        return False
+
+class SlidingLog:
+    """Exact, but stores one timestamp per accepted request: O(limit) memory per key."""
+    def __init__(self, limit, window):
+        self.limit, self.window, self.log = limit, window, deque()
+    def allow(self, t):
+        while self.log and self.log[0] &lt;= t - self.window:
+            self.log.popleft()
+        if len(self.log) &lt; self.limit:
+            self.log.append(t)
+            return True
+        return False
+
+class SlidingWindowCounter:
+    """Two counters; weights the previous window by its overlap. O(1) memory, approximate."""
+    def __init__(self, limit, window):
+        self.limit, self.window = limit, window
+        self.cur_w, self.cur, self.prev = None, 0, 0
+    def allow(self, t):
+        w = math.floor(t / self.window)
+        if w != self.cur_w:
+            self.prev = self.cur if self.cur_w is not None and w == self.cur_w + 1 else 0
+            self.cur_w, self.cur = w, 0
+        elapsed = (t / self.window) - w            # fraction of current window elapsed
+        est = self.prev * (1 - elapsed) + self.cur
+        if est &lt; self.limit:
+            self.cur += 1
+            return True
+        return False
+
+class TokenBucket:
+    """Capacity B tokens, refilled at r tokens/s. Allows bursts up to B, long-run rate r."""
+    def __init__(self, rate, capacity):
+        self.rate, self.cap = rate, capacity
+        self.tokens, self.last = capacity, 0.0
+    def allow(self, t, cost=1):
+        self.tokens = min(self.cap, self.tokens + (t - self.last) * self.rate)  # lazy refill
+        self.last = t
+        if self.tokens &gt;= cost:
+            self.tokens -= cost
+            return True
+        return False
+
+class GCRA:
+    """Generic cell rate algorithm: token bucket stored as ONE timestamp (TAT).
+    Used by e.g. redis-cell and many gateways because state is a single number."""
+    def __init__(self, rate, burst):
+        self.T = 1.0 / rate                  # emission interval
+        self.tau = self.T * (burst - 1)       # tolerance
+        self.tat = 0.0                       # theoretical arrival time
+    def allow(self, t):
+        tat = max(self.tat, t)
+        if tat - t &lt;= self.tau:
+            self.tat = tat + self.T
+            return True
+        return False
+
+class LeakyBucketQueue:
+    """Leaky bucket as a queue: requests wait and drain at a fixed rate (traffic shaping).
+    Returns the delay a request would wait, or None if the queue is full."""
+    def __init__(self, rate, queue_size):
+        self.T, self.size = 1.0 / rate, queue_size
+        self.next_free = 0.0
+    def admit(self, t):
+        start = max(t, self.next_free)
+        if (start - t) / self.T &gt;= self.size:
+            return None
+        self.next_free = start + self.T
+        return start - t
+
+def make_limiters():
+    return {
+        "fixed window": FixedWindow(10, 1.0),
+        "sliding log": SlidingLog(10, 1.0),
+        "sliding counter": SlidingWindowCounter(10, 1.0),
+        "token bucket": TokenBucket(10, 10),
+        "GCRA": GCRA(10, 10),
+    }
+
+def max_in_any_window(times, window=1.0):
+    best, j = 0, 0
+    for i in range(len(times)):
+        while times[i] - times[j] &gt;= window:
+            j += 1
+        best = max(best, i - j + 1)
+    return best
+
+if __name__ == "__main__":
+    print("Policy: 10 requests/second, burst 10\n")
+
+    print("== 1. Boundary burst: 10 requests at t=0.99s and 10 more at t=1.01s ==")
+    burst = [0.99] * 10 + [1.01] * 10
+    for name, lim in make_limiters().items():
+        acc = [t for t in burst if lim.allow(t)]
+        print(f"  {name:16s} accepted {len(acc):2d}/20, max in any 1s window = {max_in_any_window(acc)}")
+
+    print("\n== 2. Steady overload: 30 req/s Poisson for 60 s ==")
+    random.seed(42)
+    t, arrivals = 0.0, []
+    while t &lt; 60:
+        t += random.expovariate(30)
+        arrivals.append(t)
+    for name, lim in make_limiters().items():
+        acc = [a for a in arrivals if lim.allow(a)]
+        print(f"  {name:16s} accepted {len(acc):4d}/{len(arrivals)} = {len(acc)/60:5.2f}/s, "
+              f"worst 1s window = {max_in_any_window(acc)}")
+
+    print("\n== 3. Leaky bucket as a queue (shaping): 20 requests arrive at once ==")
+    lb = LeakyBucketQueue(rate=10, queue_size=12)
+    res = [lb.admit(0.0) for _ in range(20)]
+    ok = [d for d in res if d is not None]
+    print(f"  queued {len(ok)}, rejected {res.count(None)}, added latency 0 .. {max(ok)*1000:.0f} ms")
+
+    print("\n== 4. Distributed: 4 gateway nodes, global limit 100/s, uneven traffic ==")
+    # Strategy A: each node enforces limit/N locally. Strategy B: shared counter (exact).
+    share = [0.70, 0.10, 0.10, 0.10]            # one hot node gets 70% of traffic
+    offered = 200                                # req/s total, for 10 s
+    local_limit = 100 / 4
+    a_ok = sum(min(offered * s, local_limit) for s in share)
+    print(f"  A) local limit/N: admits {a_ok:.0f}/s of a 100/s budget (hot node throttled at 25/s)")
+    print(f"  B) shared Redis counter: admits 100/s, costs 1 network round trip per request")
+    # Strategy C: local buckets that sync to a central store every S seconds (eventual).
+    for sync in (0.1, 1.0):
+        overshoot = 4 * 100 * sync  # worst case: every node spends the full budget before seeing others
+        print(f"  C) sync every {sync:&gt;3}s: worst-case overshoot up to ~{overshoot:.0f} extra requests per sync")
+
+    print("\n== 5. Memory per key at 1,000,000 active keys ==")
+    for name, bytes_ in [("sliding log (limit 100, 8B ts)", 100 * 8),
+                         ("sliding counter (2 counters + window)", 24),
+                         ("token bucket (tokens + last)", 16),
+                         ("GCRA (one timestamp)", 8)]:
+        print(f"  {name:40s} ~{bytes_ * 1_000_000 / 1e6:6.0f} MB raw (before Redis overhead)")
+</code></pre>
+<p>Output from a real run:</p>
+<pre><code>Policy: 10 requests/second, burst 10
+
+== 1. Boundary burst: 10 requests at t=0.99s and 10 more at t=1.01s ==
+  fixed window     accepted 20/20, max in any 1s window = 20
+  sliding log      accepted 10/20, max in any 1s window = 10
+  sliding counter  accepted 11/20, max in any 1s window = 11
+  token bucket     accepted 10/20, max in any 1s window = 10
+  GCRA             accepted 10/20, max in any 1s window = 10
+
+== 2. Steady overload: 30 req/s Poisson for 60 s ==
+  fixed window     accepted  601/1773 = 10.02/s, worst 1s window = 17
+  sliding log      accepted  573/1773 =  9.55/s, worst 1s window = 10
+  sliding counter  accepted  596/1773 =  9.93/s, worst 1s window = 13
+  token bucket     accepted  609/1773 = 10.15/s, worst 1s window = 19
+  GCRA             accepted  609/1773 = 10.15/s, worst 1s window = 19
+
+== 3. Leaky bucket as a queue (shaping): 20 requests arrive at once ==
+  queued 13, rejected 7, added latency 0 .. 1200 ms
+
+== 4. Distributed: 4 gateway nodes, global limit 100/s, uneven traffic ==
+  A) local limit/N: admits 85/s of a 100/s budget (hot node throttled at 25/s)
+  B) shared Redis counter: admits 100/s, costs 1 network round trip per request
+  C) sync every 0.1s: worst-case overshoot up to ~40 extra requests per sync
+  C) sync every 1.0s: worst-case overshoot up to ~400 extra requests per sync
+
+== 5. Memory per key at 1,000,000 active keys ==
+  sliding log (limit 100, 8B ts)           ~   800 MB raw (before Redis overhead)
+  sliding counter (2 counters + window)    ~    24 MB raw (before Redis overhead)
+  token bucket (tokens + last)             ~    16 MB raw (before Redis overhead)
+  GCRA (one timestamp)                     ~     8 MB raw (before Redis overhead)</code></pre>
+<p>Read the numbers: the fixed window let 20 through in one second at the edge. Token bucket and GCRA are identical by construction and also show 19 in their worst second under overload, because a full bucket (10) plus a second of refill (10) is allowed by design. The sliding log is the only one that never exceeds 10 in any 1-second span, and it pays for that with O(limit) memory.</p>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Token bucket guarantees at most r requests in any second."</strong> It guarantees at most <span class="mono">B + r·w</span> in a window w. With B = r, that is 2r in one second.</li>
+<li><strong>GET then SET in Redis.</strong> Two gateways read 9, both write 10, and both allow. Use INCR, or a Lua script, so the read-modify-write is atomic.</li>
+<li><strong>INCR then EXPIRE as two commands.</strong> A crash between them leaves a key with no TTL that blocks a user forever. Use a script, or <span class="mono">SET key 0 EX 60 NX</span> before INCR.</li>
+<li><strong>Gateway clocks for window math.</strong> Skewed nodes disagree on which window they are in. Use the store's time.</li>
+<li><strong>Calling 429 and 503 the same thing.</strong> 429: this client exceeded its limit. 503: the server is overloaded for everyone.</li>
+<li><strong>Exact global limits across regions.</strong> Proposing a cross-region lock per request shows you have not done the latency maths.</li>
+<li><strong>Forgetting concurrency limits.</strong> A user within 10 req/s can still hold 10 × 60 s = 600 slow requests open.</li>
+<li><strong>Rate limiting before authentication only.</strong> Attackers rotate keys and IPs; legitimate users share IPs. You need both pre-auth (IP) and post-auth (account) limits.</li>
+<li><strong>No story for the limiter failing.</strong> Always state fail-open or fail-closed, and the timeout.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Redis token bucket.</strong> Write the Lua script for a token bucket (state in a hash: tokens, ts; use <span class="mono">redis.call('TIME')</span>; set a TTL of about 2×B/r). Hammer it from 8 concurrent clients and prove the admitted count over 10 s is within one burst of 10·r + B.</li>
+<li><strong>Retry-After that is actually right.</strong> For GCRA, the client may retry at <span class="mono">TAT − τ</span>. Implement it, then simulate 100 clients that obey Retry-After versus 100 that retry immediately, and plot offered load against time.</li>
+<li><strong>Local plus sync.</strong> Extend the simulation to 8 nodes with skewed traffic and a sync interval S. Measure overshoot and wasted budget for S in {10 ms, 100 ms, 1 s} and pick S for a 1% overshoot target.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Stripe Engineering, "Scaling your API with rate limiters" (2017): the four limiter types and their Redis implementation.</li>
+<li>Cloudflare blog, "How we built rate limiting capable of scaling to millions of domains" (2017): the sliding window counter and its measured error.</li>
+<li>Google, <em>Site Reliability Engineering</em>, chapter "Handling Overload": client-side throttling, criticality and per-customer limits.</li>
+<li>Envoy documentation: local rate limit filter and the global rate limit service.</li>
+<li>NGINX documentation: <span class="mono">ngx_http_limit_req_module</span> (leaky bucket with burst and nodelay).</li>
+<li>AWS documentation: "Throttle requests to your REST APIs for better throughput in API Gateway" (token bucket limits).</li>
+<li>IETF HTTPAPI working group draft: "RateLimit header fields for HTTP".</li>
+<li>Brandur Leach, "Rate limiting, cells, and GCRA": a clear GCRA walkthrough.</li>
+<li>Alex Xu, <em>System Design Interview</em>, volume 1, chapter "Design a rate limiter".</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function traffic(p){const r=mulberry(7),out=[];
+ if(p==="edge"){for(let i=0;i<14;i++)out.push(0.9+i*0.006);for(let i=0;i<14;i++)out.push(1.02+i*0.006);for(let i=0;i<14;i++)out.push(2.9+i*0.006);for(let i=0;i<14;i++)out.push(3.02+i*0.006);}
+ else if(p==="poisson"){let t=0;while(true){t+=-Math.log(1-r())/25;if(t>=4)break;out.push(t);}}
+ else{let t=0;while(true){t+=-Math.log(1-r())/3;if(t>=1.8)break;out.push(t);}for(let i=0;i<40;i++)out.push(1.8+i*0.012);t=2.4;while(true){t+=-Math.log(1-r())/3;if(t>=4)break;out.push(t);}}
+ return out.sort((a,b)=>a-b);}
+function limiter(a,R){const B=R;
+ if(a==="fixed"){let w=-1,c=0;return t=>{const k=Math.floor(t);if(k!==w){w=k;c=0;}if(c<R){c++;return[true,R-c];}return[false,0];};}
+ if(a==="log"){const L=[];return t=>{while(L.length&&L[0]<=t-1)L.shift();if(L.length<R){L.push(t);return[true,R-L.length];}return[false,0];};}
+ if(a==="ctr"){let w=null,cur=0,prev=0;return t=>{const k=Math.floor(t);if(k!==w){prev=(w!==null&&k===w+1)?cur:0;w=k;cur=0;}const e=prev*(1-(t-k))+cur;if(e<R){cur++;return[true,Math.max(0,R-e-1)];}return[false,0];};}
+ if(a==="tb"){let tok=B,last=0;return t=>{tok=Math.min(B,tok+(t-last)*R);last=t;if(tok>=1){tok-=1;return[true,tok];}return[false,tok];};}
+ const T=1/R,tau=T*(B-1);let tat=0;return t=>{const x=Math.max(tat,t);if(x-t<=tau+1e-12){tat=x+T;return[true,Math.max(0,(tau-(tat-t))/T+1)];}return[false,Math.max(0,(tau-(x-t))/T+1)];};}
+function worst(ts){let b=0,j=0,at=0;for(let i=0;i<ts.length;i++){while(ts[i]-ts[j]>=1)j++;if(i-j+1>b){b=i-j+1;at=ts[j];}}return[b,at];}
+const NOTES={fixed:"Fixed window: watch the edge pattern. Counters reset at each whole second, so bursts straddling a boundary get double the limit through.",log:"Sliding log: exact. No 1-second span ever holds more than the limit, at the cost of storing every accepted timestamp.",ctr:"Sliding counter: weights the previous second by how much of it still overlaps. Nearly exact with two integers per key.",tb:"Token bucket: idle time refills the bucket, so a spike after quiet gets a full burst, and the worst second can reach burst + rate.",gcra:"GCRA: the same decisions as the token bucket, stored as one timestamp. The orange line shows the burst allowance left."};
+function draw(){const a=$("alg").value,p=$("pat").value,R=+$("rate").value;$("rateV").textContent=R;$("burstV").textContent=R;
+ const s=$("ssvg"),W=s.clientWidth||600,H=s.clientHeight||300,ml=34,mr=12,mt=16,mb=28,pw=W-ml-mr,ph=H-mt-mb,X=t=>ml+t/4*pw;
+ const ts=traffic(p),lim=limiter(a,R),acc=[],res=[];
+ for(const t of ts){const [ok,st]=lim(t);res.push([t,ok,st]);if(ok)acc.push(t);}
+ const [wm,wat]=worst(acc);
+ const yTop=mt,rowA=mt+ph*0.58,rowR=mt+ph*0.82;
+ let h="";
+ for(let k=0;k<=4;k++){h+='<line x1="'+X(k)+'" y1="'+mt+'" x2="'+X(k)+'" y2="'+(H-mb)+'" stroke="var(--rule)"/><text x="'+X(k)+'" y="'+(H-8)+'" font-size="13" text-anchor="middle" fill="var(--mute)">'+k+' s</text>';}
+ h+='<text x="4" y="'+(rowA+4)+'" font-size="12" fill="var(--mute)">ok</text><text x="4" y="'+(rowR+4)+'" font-size="12" fill="var(--mute)">429</text>';
+ if(acc.length)h+='<rect x="'+X(wat)+'" y="'+(rowA-14)+'" width="'+(X(wat+1)-X(wat))+'" height="28" fill="none" stroke="var(--mute)" stroke-dasharray="4 3" rx="4"/>';
+ const sy=v=>yTop+ (ph*0.45)*(1-Math.min(1,v/R));
+ let path="";res.forEach(([t,,st],i)=>{path+=(i?"L":"M")+X(t).toFixed(1)+" "+sy(st).toFixed(1);});
+ h+='<path d="'+path+'" fill="none" stroke="var(--or)" stroke-width="2"/>';
+ h+='<text x="'+(ml+4)+'" y="'+(yTop+12)+'" font-size="12" fill="var(--or)">'+(a==="fixed"||a==="log"||a==="ctr"?"budget left in window":"tokens left")+' (0 to '+R+')</text>';
+ for(const [t,ok] of res){const jit=((t*997)%1)*10-5;h+='<circle cx="'+X(t).toFixed(1)+'" cy="'+((ok?rowA:rowR)+jit).toFixed(1)+'" r="3.2" fill="var('+(ok?"--ok":"--bad")+')"/>';}
+ s.innerHTML=h;
+ $("sOff").textContent=ts.length;$("sAcc").textContent=acc.length;$("sMax").textContent=wm;$("sLim").textContent=R+"/s";
+ $("sNote").textContent=NOTES[a];}
+const ro=new ResizeObserver(draw);ro.observe($("ssvg"));
+for(const id of ["alg","pat","rate"])$(id).addEventListener("input",draw);
+draw();
+
+$("cp").addEventListener("click",()=>{const t=$("src").textContent;try{navigator.clipboard.writeText(t).then(()=>{$("cp").textContent="Copied";},()=>{$("cp").textContent="Select and copy";});}catch(e){$("cp").textContent="Select and copy";}});
+
+const G=[
+["Junior","What HTTP response should a rate-limited request get?","429 Too Many Requests, with Retry-After (seconds or a date) and ideally limit headers (RateLimit-Limit, -Remaining, -Reset, or X-RateLimit-*). 503 is for server overload affecting everyone. Body should say which limit was hit."],
+["Junior","Explain the fixed window algorithm and its main flaw.","Count requests per key per aligned window (for example per minute) with INCR and a TTL; reject past the limit. Flaw: bursts at the boundary, since 10 at 0:59 and 10 at 1:00 both pass, so twice the limit in one second. Also synchronized clients retry at the window start."],
+["Junior","How does a token bucket work?","Bucket of capacity B, refilled at r tokens/s. Each request takes one token (or its cost); if none are left, reject. Implement lazily: on each request compute tokens = min(B, tokens + elapsed × r). Two numbers of state per key. r is the sustained rate, B the burst."],
+["Mid","Token bucket vs leaky bucket?","As meters they are equivalent (one counts tokens available, the other fill level). The leaky bucket as a queue is different: it delays requests and releases them at a fixed rate, smoothing output at the cost of latency and a bounded queue. Use queues to protect fragile downstreams; use token buckets for API limits where you reject rather than delay."],
+["Mid","Sliding window log vs sliding window counter?","Log stores each timestamp: exact, O(limit) memory per key, more Redis work. Counter keeps two fixed-window counts and weights the previous one by overlap: O(1), approximate (assumes even spread), very small error in practice (Cloudflare measured about 0.003% wrong decisions). Choose the log for small, security-sensitive limits; the counter at scale."],
+["Mid","Why must the Redis update be atomic, and how do you make it so?","Read-then-write from multiple gateways races: both read 9 under a limit of 10, both allow. Use INCR (atomic) for counters, or a Lua script / MULTI-EXEC for multi-step logic like token buckets, which runs atomically on the shard. Set TTL inside the same script so a crash can't leave keys without expiry."],
+["Mid","Where in the request path should rate limiting happen?","Layered: coarse IP limits at the edge (CDN/WAF) and gateway before auth; precise per-account and per-route limits after authentication at the gateway; concurrency and cost limits near expensive services; and load shedding in each service based on its own health. Limiting only in one place leaves either abuse or overload unhandled."],
+["Mid","How do you rate limit by cost rather than by request?","Charge each request a cost in the same bucket: tokens consumed by an LLM call, rows scanned, bytes transferred. If cost is only known after the response (LLM output tokens), reserve an estimate up front and settle the difference afterwards, allowing the bucket to go slightly negative. Combine with a concurrency cap."],
+["Senior","Design a distributed rate limiter for 1M req/s across 50 gateway nodes.","Clarify keys, rules, accuracy and fail policy. Default: sharded Redis cluster, Lua token bucket or GCRA per decision, keyed by tenant:route, using Redis TIME; about 20-40 shards at 50-100k ops/s each. To cut latency and load, keep local token buckets per node that lease a slice of each hot key's budget and sync every ~100 ms; accept bounded overshoot. Fail open with a 2-5 ms timeout and alerting. Rules from a config service, cached in memory. Emit allowed/limited/failed-open metrics per key class."],
+["Senior","How do you handle a single enormous tenant whose key is a hot spot?","Its key concentrates on one Redis shard and one hash slot. Options: give each gateway a pre-allocated local slice of that tenant's budget (refreshed periodically), split the key into k sub-keys each with limit/k chosen randomly per request, or move that tenant to dedicated capacity. Monitor per-shard CPU, not just averages."],
+["Senior","What happens when the limiter's datastore is unavailable?","Decide per rule. Fail open for normal API traffic (allow, mark failed-open, alert) because an outage of the limiter shouldn't become an outage of the product. Fail closed for abuse-sensitive actions (login, OTP, payments) or fall back to a conservative local limit. Always use short timeouts and a circuit breaker on the limiter client so a slow Redis doesn't add latency to every request."],
+["Senior","How would you implement concurrency limits, and what goes wrong?","Increment an in-flight counter on start, decrement on finish. Failure: the process crashes before decrementing, leaking slots forever. Fix: store each in-flight request as a member with an expiry timestamp (sorted set scored by deadline) and count only unexpired ones, or use leases with TTL. Also consider adaptive concurrency limits (TCP-Vegas-like, as in Netflix's concurrency-limits library) that shrink when latency rises."],
+["Senior","How do clients behave well against your limits?","Read Retry-After and limit headers; back off exponentially with full jitter; cap retries and use a retry budget; never retry non-idempotent requests without idempotency keys; spread scheduled jobs rather than firing at :00. As the provider, ship SDKs that do all of this by default, because most clients will not."],
+["Staff","Rate limiting vs load shedding: how do they fit together?","Rate limits enforce per-client contracts independent of server health. Load shedding protects the service when it is unhealthy, regardless of whether clients are within limits: shed by criticality (drop batch and best-effort first), using CPU, queue depth or concurrency as signals. Stripe ran both kinds; the Google SRE book adds client-side adaptive throttling where clients drop requests locally once the backend rejects a rising fraction. A complete design states both."],
+["Staff","Global limits across three regions: what do you propose?","Not a synchronous global check: cross-region round trips cost tens to hundreds of ms. Give each region a share of the global budget, sized from recent demand, and rebalance every few seconds through an async aggregator (or gossip). Accept small, bounded overshoot and document it. If a contract truly needs exactness (billing quotas), enforce exactly in a home region for that tenant, or reconcile and bill after the fact."],
+["Staff","How would you roll out a new, stricter limit without breaking customers?","Shadow mode first: compute decisions and log would-have-limited events without enforcing. Look at which tenants and routes would be hit, contact them, offer limit raises or batching APIs. Then enforce gradually by percentage or tenant cohort, with per-rule kill switches in the control plane and dashboards of 429 rate per tenant. Return clear errors with documentation links."],
+["Staff","Design the API gateway itself: what are the main components and the hardest problems?","Data plane: stateless proxies (Envoy, NGINX, custom) doing TLS, auth, rate limit, routing, retries/timeouts, observability, all from in-memory config. Control plane: config store, validation, versioned rollout to the fleet (xDS-style), audit. Hard problems: config rollouts that can break everything (canary them), auth key lookups at high QPS (local caches with invalidation), tail latency from added hops, multi-tenant isolation, and making the gateway itself not a single point of failure (N+2 capacity, multi-AZ, graceful drain)."],
+["Staff","Why might a 'perfectly correct' sliding log limiter be the wrong choice?","Memory and CPU scale with the limit: 10M keys × 1,000 timestamps is tens of GB, and ZREMRANGEBYSCORE work per request grows. The product rarely needs exactness at every instant; a token bucket or sliding counter gives the same customer outcome at a fraction of the cost. Choosing exactness by default without asking about the accuracy requirement is the staff-level red flag."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["A fixed window limiter with limit 100/min can admit at most how many requests in some 60-second span?",["100","150","200","Unlimited"],2,"100 at the end of one window and 100 at the start of the next."],
+["Token bucket with rate 10/s and capacity 10: the most it can admit in one second is about…",["10","15","20","100"],2,"B + r·w = 10 + 10."],
+["Which algorithm stores a single timestamp per key?",["Sliding log","Fixed window","GCRA","Leaky bucket queue"],2,"The theoretical arrival time."],
+["Which algorithm is exact at every instant but costs O(limit) memory per key?",["Sliding window log","Sliding window counter","Token bucket","Fixed window"],0,"It stores every accepted timestamp."],
+["Two gateways do GET count, then SET count+1. The problem is…",["Too slow","A race that over-admits","Clock skew","Memory"],1,"Use INCR or a Lua script for atomicity."],
+["The limiter's Redis is down. For a normal read API you usually…",["Fail closed","Fail open with alerts","Return 500","Queue all requests"],1,"Availability of the API usually wins."],
+["Server overload affecting everyone should return…",["429","503","400","404"],1,"429 is for a client exceeding its limit."],
+["NGINX limit_req is best described as…",["Fixed window","Leaky bucket queue with burst","Sliding log","GCRA in Redis"],1,"burst sets the queue size; nodelay serves bursts immediately."],
+["Each of 4 nodes enforces limit/4 locally. With very skewed traffic, the main problem is…",["Over-admission","Wasted budget on idle nodes","Clock skew","Hot Redis shard"],1,"The busy node is throttled while others have unused budget."],
+["Why use Redis TIME inside the Lua script?",["Faster","Avoid gateway clock skew","Required by Redis","Saves memory"],1,"One clock for all decisions on that key."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let s=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)s++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=s+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
