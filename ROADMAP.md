@@ -2,7 +2,6 @@
 
 Upcoming deep dives, in the order they will be published (a deliberately mixed order: systems, AI/ML, DSA, design and more).
 
-- [ ] CPU performance: caches, branch prediction, SIMD, false sharing, how to profile
 - [ ] Diffusion models & image generation, end to end
 - [ ] DSA: Binary search on answers, monotonic stack/queue
 - [ ] DSA: Arrays & hashing + two pointers + sliding window (patterns, invariants, 25 classic problems mapped)

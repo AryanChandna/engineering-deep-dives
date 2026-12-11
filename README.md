@@ -30,6 +30,7 @@ Browse the lessons at **https://aryanchandna.github.io/engineering-deep-dives/**
 | 7 | [Engineering leadership: estimation, design docs, incidents and influence](lessons/engineering-leadership/index.html): Monte Carlo estimates, design docs and ADRs, incident command, blameless postmortems, SLOs and burn rates, influencing without authority | Leadership | [`leadership_tools.py`](lessons/engineering-leadership/code/leadership_tools.py) (stdlib) |
 | 8 | [Graphs I: BFS, DFS, topological sort, cycle detection and union-find](lessons/dsa-graphs-1-traversal-union-find/index.html): BFS layers and variants, DFS colours and edge types, Kahn vs DFS topo sort, every cycle-detection case, union-find with path compression, SCCs, pattern map | DSA | [`graphs.py`](lessons/dsa-graphs-1-traversal-union-find/code/graphs.py) (stdlib) |
 | 9 | [Design a rate limiter and API gateway](lessons/system-design-rate-limiter-api-gateway/index.html): fixed and sliding windows, token bucket, leaky bucket, GCRA, distributed limiting with Redis, gateway architecture, capacity maths, failure modes | System design | [`rate_limiter.py`](lessons/system-design-rate-limiter-api-gateway/code/rate_limiter.py) (stdlib) |
+| 10 | [CPU performance: caches, branches, SIMD and false sharing](lessons/cpu-performance-caches-branches-simd-false-sharing/index.html): memory hierarchy, cache lines and associativity, TLBs, MESI, out-of-order execution, branch prediction, SIMD and auto-vectorization, false sharing, perf and top-down profiling | Systems | [`cpu_perf.c`](lessons/cpu-performance-caches-branches-simd-false-sharing/code/cpu_perf.c) (C, pthreads) |
 
 New lessons are added regularly. See [ROADMAP.md](ROADMAP.md) for what's coming.
 
@@ -48,6 +49,7 @@ cc -O2 -pthread lessons/locks-and-memory-models/code/store_buffer.c -o sb && ./s
 python3 lessons/engineering-leadership/code/leadership_tools.py
 python3 lessons/dsa-graphs-1-traversal-union-find/code/graphs.py
 python3 lessons/system-design-rate-limiter-api-gateway/code/rate_limiter.py
+cc -O2 -pthread lessons/cpu-performance-caches-branches-simd-false-sharing/code/cpu_perf.c -o cpu_perf && ./cpu_perf
 ```
 
 ## Contributing

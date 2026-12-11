@@ -1,0 +1,26 @@
+1. Pointer-chase latency vs working set (random cycle, 64-byte nodes)
+         16 KB :   0.91 ns per load
+         64 KB :   0.91 ns per load
+        256 KB :   4.79 ns per load
+       1024 KB :   4.49 ns per load
+       4096 KB :   7.02 ns per load
+      16384 KB :  11.74 ns per load
+      65536 KB :  76.34 ns per load
+     262144 KB :  92.74 ns per load
+
+2. Summing a 4096x4096 int matrix (64 MB): row-major vs column-major
+   row-major        6.4 ms (0.38 ns/elem)
+   column-major    49.2 ms (2.93 ns/elem)  -> 7.7x slower, same sum: yes
+
+3. Branch prediction: sum values >= 128 over 16M random bytes
+   shuffled, branchy     2.71 ns/elem
+   sorted,   branchy     0.35 ns/elem  -> 7.8x faster when the branch is predictable
+   shuffled, branchless  0.05 ns/elem  (sums equal: yes)
+
+4. SIMD: y = a*x + y over 1M floats (4 MB each, fits in L2), 200 reps
+   scalar       52.6 ms    8.0 GFLOP/s
+   vectorized   17.5 ms   23.9 GFLOP/s  -> 3.0x  (y[7]=1401)
+
+5. False sharing: 4 threads x 50M increments of their OWN counter
+   counters in one cache line      81 ms
+   one counter per cache line      28 ms  -> 2.9x faster with padding

@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CPU performance internals</title>
+<meta name="claude:search" content="An in-depth engineering lesson on CPU performance: memory hierarchy and cache lines, out-of-order execution, branch prediction, SIMD vectorization, false sharing and profiling with perf and top-down analysis. It opens with an interactive chart of measured memory latency by working set size, then diagrams, runnable C benchmarks with real output, a hidden-answer interview question set and a scored quiz. Reads like a technical reference or study guide.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: a precision instrument reading out where every load is served from
+   PICTURE: a measured latency-versus-working-set curve at the top with a slider over cache levels
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer for the reading; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams and tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.sim{position:relative;height:320px}
+.sim svg{position:absolute;inset:0;width:100%;height:100%}
+.sim svg text{paint-order:stroke;stroke:var(--paper);stroke-width:4px}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:10px}
+.sum div{border:1px solid var(--rule);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.sum span{display:block;font-size:13px;color:var(--mute)}
+.sum strong{font:600 1.25rem "Geist Mono",monospace;white-space:nowrap}
+.sum .hot strong{color:var(--or)}
+.ws{display:grid;gap:4px;font-size:14px;color:var(--mute);margin-top:6px}
+.lad{list-style:none;padding:0;margin:14px 0}
+.lad li{display:grid;grid-template-columns:9em minmax(0,1fr) 6.5em;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--rule);max-width:none;font-size:15px}
+.lad .b{height:12px;background:var(--or);border-radius:3px}
+.lad .v{text-align:right;font-family:"Geist Mono",monospace;white-space:nowrap}
+@media(max-width:600px){.lad li{grid-template-columns:7em minmax(0,1fr) 5.5em;font-size:13px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · systems · 11 Dec 2026</div>
+<h1>CPU performance: caches, branches, SIMD and false sharing</h1>
+<p class="lede">Most "slow code" is a CPU waiting: for memory, for a mispredicted branch to be undone, or for another core to hand back a cache line. The chart below is a real measurement of one laptop's memory hierarchy. Drag the slider to see what happens to every load as your working set grows.</p>
+</header>
+
+<section class="hero" aria-label="Measured memory latency by working set size">
+<div class="sim"><svg id="lsvg" role="img" aria-label="Load latency in nanoseconds against working set size, log scales, with cache level bands"></svg></div>
+<label class="ws" for="wsr">Working set: <strong id="wsV" class="mono">64 KB</strong><input type="range" id="wsr" min="0" max="7" step="1" value="1"></label>
+<div class="sum">
+<div class="hot"><span>Time per dependent load</span><strong id="sNs">0.9 ns</strong></div>
+<div><span>Served from</span><strong id="sLvl">L1</strong></div>
+<div><span>Cycles at 4 GHz</span><strong id="sCy">4</strong></div>
+<div><span>Same as this many L1 hits</span><strong id="sX">1x</strong></div>
+</div>
+<p id="sNote" style="font-size:14px;color:var(--mute);margin:10px 0 0"></p>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#mem">Caches</a><a href="#ooo">Pipelines</a><a href="#br">Branches</a><a href="#simd">SIMD</a><a href="#fs">False sharing</a><a href="#prof">Profiling</a><a href="#fail">Failure modes</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>A modern core can retire 4 to 8 instructions per cycle at 3 to 5 GHz: tens of billions of simple operations per second. A DRAM access takes 80 to 100 ns, which is 300 to 400 cycles. One missed load can cost as much as a thousand instructions that were never executed. So the first rule of CPU performance is that <strong>arithmetic is almost free and data movement is expensive</strong>. Everything else follows from that.</p>
+<p>Keep four questions in your head whenever something is slow on the CPU:</p>
+<ol>
+<li><strong>Where does the data live?</strong> Registers, L1, L2, L3/system cache, DRAM, or another core's cache. Each step out costs roughly 3 to 10 times more.</li>
+<li><strong>Can the CPU see the next work early?</strong> Out-of-order execution and prefetchers hide latency only when the next addresses and branch directions are predictable.</li>
+<li><strong>Is each instruction doing as much as it could?</strong> SIMD units process 4 to 16 values per instruction; scalar code leaves them idle.</li>
+<li><strong>Are cores fighting over the same cache line?</strong> Coherence traffic turns "parallel" code into a queue.</li>
+</ol>
+<div class="note">The sentence to say in an interview: "I'd first measure whether we're compute bound or memory bound, using IPC and cache-miss counters, before touching the code." That one line separates people who guess from people who profile.</div>
+
+<h2 id="mem">Deep mechanics 1: the memory hierarchy and caches</h2>
+<h3>The latency ladder</h3>
+<p>Typical numbers for a recent x86 server core at about 4 GHz, next to what this lesson's benchmark measured on an Apple Silicon laptop. Bars use a log scale.</p>
+<ul class="lad" id="lad"></ul>
+<p>Sizes per core on recent designs: L1 data 32 to 128 KB, L2 1 to 2 MB on x86 (Apple shares 16 MB of L2 per performance cluster), L3 or system cache several MB to hundreds of MB shared. Bandwidth falls too: L1 can feed two or three loads per cycle (over 100 GB/s per core), one DRAM channel gives about 25 to 50 GB/s for the whole socket's share.</p>
+
+<figure class="fig"><svg viewBox="0 0 760 300" role="img" aria-label="Memory hierarchy from registers to DRAM with sizes and latencies">
+<g font-size="13" fill="var(--ink)">
+<rect x="300" y="14" width="160" height="40" rx="6" fill="var(--or-soft)" stroke="var(--or)"/><text x="380" y="39" text-anchor="middle">Registers · 0 cycles</text>
+<rect x="250" y="62" width="260" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="380" y="87" text-anchor="middle">L1d 32-128 KB · ~4 cycles</text>
+<rect x="200" y="110" width="360" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="380" y="135" text-anchor="middle">L2 1-16 MB · ~14-18 cycles</text>
+<rect x="140" y="158" width="480" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="380" y="183" text-anchor="middle">L3 / system cache, shared · ~40-60 cycles</text>
+<rect x="70" y="206" width="620" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="380" y="231" text-anchor="middle">DRAM, GBs · 80-100 ns · 300-400 cycles</text>
+<rect x="10" y="254" width="740" height="40" rx="6" fill="var(--code)" stroke="var(--rule)"/><text x="380" y="279" text-anchor="middle">NVMe SSD · ~10-100 µs (100,000+ cycles)</text>
+</g></svg><figcaption>Each level is bigger and slower. Data moves between levels in whole cache lines, never single bytes.</figcaption></figure>
+
+<h3>Cache lines, sets and associativity</h3>
+<p>Caches move fixed-size <strong>lines</strong>: 64 bytes on x86 and most ARM servers, 128 bytes on Apple M-series. Touch one byte and the whole line comes in, which is why reading neighbouring data is nearly free (spatial locality) and why rereading recent data is cheap (temporal locality).</p>
+<p>A cache with S sets and W ways splits each address into <span class="mono">tag | set index | offset</span>. A 48 KB, 12-way L1 with 64-byte lines has 48K / (64 × 12) = 64 sets: offset is 6 bits, set index 6 bits. A line can only go into the W slots of its set. If you walk an array with a stride of 4096 bytes, every access maps to the same set, so only 12 lines fit before evictions start even though the cache is nearly empty. That is a <strong>conflict miss</strong>; it is why matrix code pads row lengths away from powers of two.</p>
+<figure class="fig"><svg viewBox="0 0 760 170" role="img" aria-label="Address split into tag, set index and offset for a 64-set, 64-byte-line cache">
+<g font-size="13" fill="var(--ink)">
+<rect x="40" y="20" width="420" height="44" fill="var(--paper)" stroke="var(--rule)"/><text x="250" y="47" text-anchor="middle">tag (compared against W tags in the set)</text>
+<rect x="460" y="20" width="140" height="44" fill="var(--or-soft)" stroke="var(--or)"/><text x="530" y="47" text-anchor="middle">set index · 6 bits</text>
+<rect x="600" y="20" width="120" height="44" fill="var(--paper)" stroke="var(--rule)"/><text x="660" y="47" text-anchor="middle">offset · 6 bits</text>
+<text x="40" y="96" fill="var(--mute)">Address bits 47 … 12</text><text x="460" y="96" fill="var(--mute)">11 … 6</text><text x="600" y="96" fill="var(--mute)">5 … 0</text>
+<text x="40" y="128">Three kinds of miss: compulsory (first touch), capacity (working set too big),</text>
+<text x="40" y="150">conflict (too many hot lines share one set). Stride 4096 B = same set every time.</text>
+</g></svg><figcaption>48 KB, 12-way, 64 B lines: 64 sets. Same set index means competing for the same 12 slots.</figcaption></figure>
+
+<h3>Prefetchers, TLBs and the cost of pointers</h3>
+<p>Hardware prefetchers watch for sequential and constant-stride access and fetch lines before you ask. That is why the benchmark's row-major sum runs at well under 1 ns per element even on a 64 MB matrix that cannot fit in cache, while column-major order (a 16 KB stride) is about 8 times slower: each element needs a new line, and the stride is too large to be useful.</p>
+<p>Linked lists, trees of heap nodes, hash tables with chaining, and boxed objects in Python, Java or JavaScript all turn work into <strong>pointer chasing</strong>: the next address is unknown until the current load returns, so nothing can be prefetched or overlapped. The hero chart is exactly that worst case. This is why a Python <span class="mono">list</span> of ints (an array of pointers to separate objects) is much slower to sum than a NumPy array (one contiguous buffer), and why open-addressing hash tables such as Swiss tables beat chained ones.</p>
+<p>Virtual addresses must also be translated. The <strong>TLB</strong> caches page translations: roughly 64 L1 DTLB entries and 1,500 to 3,000 L2 entries on x86. With 4 KB pages, 1,536 entries cover only 6 MB. A TLB miss triggers a page walk of up to four or five dependent memory reads. Huge pages (2 MB on x86, or the 16 KB base pages on Apple Silicon) raise TLB reach; databases and JVMs often enable them for that reason. Part of the jump from 4 MB to 16 MB in the measured curve is TLB misses, not only cache misses.</p>
+
+<h3>Coherence: MESI</h3>
+<p>Each core has private caches, so the hardware keeps copies consistent with a protocol such as MESI (Modified, Exclusive, Shared, Invalid) or its variants MOESI and MESIF. The key rule: <strong>to write a line a core must own it exclusively</strong>, which invalidates every other copy. A line bouncing between cores costs a cross-core transfer each time, roughly 40 to 100 ns on one socket and more across sockets. This is the mechanism behind false sharing, and also why contended atomics and locks scale badly.</p>
+
+<h2 id="ooo">Deep mechanics 2: pipelines and out-of-order execution</h2>
+<p>A core fetches and decodes several instructions per cycle into a pipeline of 10 to 20 stages, renames registers to remove false dependencies, and keeps hundreds of instructions in flight in a <strong>reorder buffer</strong> (about 224 entries on Intel Skylake, 512 on Golden Cove, over 600 on Apple's M-series performance cores). Instructions execute as soon as their inputs are ready, in any order, and retire in program order.</p>
+<p>This is how one cache miss can be hidden: while a load waits for DRAM, the core keeps executing independent work further down the instruction stream, and can have 10 to 20 or more misses outstanding at once (memory-level parallelism). It is also why <strong>dependency chains</strong> matter more than instruction counts. Summing an array into one accumulator creates a chain of adds, each waiting for the last (about 3 to 4 cycles per floating-point add). Using four accumulators gives four independent chains and can make the loop several times faster with identical work.</p>
+<p>Useful vocabulary: <strong>IPC</strong> (instructions per cycle; under 1 on a busy server usually means stalls, 2 to 4 is healthy), <strong>latency</strong> (cycles until a result is ready) versus <strong>throughput</strong> (how many such instructions can start per cycle), and <strong>ILP</strong> (instruction-level parallelism available in the code).</p>
+
+<h2 id="br">Deep mechanics 3: branch prediction</h2>
+<p>The front end cannot wait 15 cycles to learn which way a branch goes, so it guesses and runs ahead speculatively. Modern predictors (TAGE-style designs that combine many history lengths, plus a branch target buffer for addresses and a return stack buffer for function returns) are right well over 95% of the time on typical code. When they are wrong, all the speculative work after the branch is flushed: about 15 to 20 cycles lost per misprediction.</p>
+<figure class="fig"><svg viewBox="0 0 760 190" role="img" aria-label="Pipeline with a mispredicted branch: speculative instructions are flushed and fetch restarts">
+<g font-size="13" fill="var(--ink)">
+<text x="20" y="26" fill="var(--mute)">cycle →</text>
+<rect x="20" y="40" width="70" height="28" rx="4" fill="var(--paper)" stroke="var(--rule)"/><text x="55" y="59" text-anchor="middle">fetch</text>
+<rect x="95" y="40" width="70" height="28" rx="4" fill="var(--paper)" stroke="var(--rule)"/><text x="130" y="59" text-anchor="middle">decode</text>
+<rect x="170" y="40" width="80" height="28" rx="4" fill="var(--paper)" stroke="var(--rule)"/><text x="210" y="59" text-anchor="middle">rename</text>
+<rect x="255" y="40" width="90" height="28" rx="4" fill="var(--paper)" stroke="var(--rule)"/><text x="300" y="59" text-anchor="middle">execute</text>
+<rect x="350" y="40" width="80" height="28" rx="4" fill="var(--paper)" stroke="var(--rule)"/><text x="390" y="59" text-anchor="middle">retire</text>
+<rect x="20" y="90" width="330" height="28" rx="4" fill="var(--or-soft)" stroke="var(--or)"/><text x="185" y="109" text-anchor="middle">speculative path after "if (x &gt;= 128)" guessed taken</text>
+<line x1="350" y1="104" x2="420" y2="104" stroke="var(--bad)" stroke-width="2"/><text x="430" y="109" fill="var(--bad)">branch resolves: wrong guess</text>
+<rect x="20" y="140" width="330" height="28" rx="4" fill="var(--code)" stroke="var(--rule)" stroke-dasharray="4 3"/><text x="185" y="159" text-anchor="middle">flushed · refetch the correct path · ~15-20 cycles lost</text>
+</g></svg><figcaption>A misprediction throws away every instruction fetched after the branch.</figcaption></figure>
+<p>The benchmark makes this concrete. Summing bytes that are at least 128 costs about 2.7 ns per element on shuffled data (the branch is a coin flip, so half are mispredicted) and about 0.35 ns once the data is sorted (the branch becomes almost perfectly predictable). Same instructions, same data, 8 times faster.</p>
+<p>Fixes, in order of preference: make the data predictable (sort, partition, or process items of one kind together), remove the branch (<span class="mono">cmov</span> on x86, <span class="mono">csel</span> on ARM, or arithmetic masks as in the branchless version), or use lookup tables. The branchless version in the benchmark is even faster than the sorted one because the compiler could then vectorize it. Branchless code is not always better: if the branch is 99% predictable, a branch is cheaper than always computing both sides.</p>
+<p>Speculation has a security side. Spectre (2018) showed that speculative execution leaves measurable traces in the cache, which led to mitigations such as retpolines and kernel page-table isolation (KPTI for Meltdown). Those mitigations made system-call-heavy workloads noticeably slower, in some reported cases by tens of percent.</p>
+
+<h2 id="simd">Deep mechanics 4: SIMD</h2>
+<p>Single Instruction, Multiple Data: one instruction operates on a whole register of values. x86 has SSE (128-bit), AVX2 (256-bit: 8 floats) and AVX-512 (512-bit: 16 floats); ARM has NEON (128-bit) and the scalable SVE/SVE2. With fused multiply-add on two 256-bit units, one core can do 2 × 8 × 2 = 32 single-precision FLOPs per cycle.</p>
+<figure class="fig"><svg viewBox="0 0 760 170" role="img" aria-label="Scalar addition of one pair versus SIMD addition of four lanes in one instruction">
+<g font-size="13" fill="var(--ink)"><text x="20" y="28" fill="var(--mute)">scalar: 4 instructions</text><text x="400" y="28" fill="var(--mute)">SIMD (NEON / SSE, 128-bit): 1 instruction</text></g>
+<g id="lanes"></g></svg><figcaption>Four 32-bit lanes per 128-bit register; AVX2 doubles that, AVX-512 doubles it again.</figcaption></figure>
+<p>Compilers auto-vectorize simple loops at <span class="mono">-O2</span>/<span class="mono">-O3</span> when they can prove it is safe. What blocks them: possible aliasing between pointers (use <span class="mono">restrict</span>), loop-carried dependencies, function calls inside the loop, complex control flow, and floating-point reductions, because reordering float additions changes the rounding (allowed only with <span class="mono">-ffast-math</span> or explicit reassociation). Check what happened with <span class="mono">-Rpass=loop-vectorize</span> (Clang) or <span class="mono">-fopt-info-vec</span> (GCC).</p>
+<p>Data layout decides whether SIMD is possible. An array of structs (<span class="mono">[{x,y,z}, …]</span>) interleaves fields; a struct of arrays (<span class="mono">{xs[], ys[], zs[]}</span>) gives each field a contiguous stream that loads straight into vector registers. Columnar databases (ClickHouse, DuckDB) and libraries such as simdjson (parsing JSON at several GB/s) are built on that idea.</p>
+<p>In the benchmark, the same <span class="mono">y = a·x + y</span> loop runs 3 times faster vectorized (24 versus 8 GFLOP/s on 128-bit NEON). Expect less than the lane count: the loop also needs loads and stores, and once data falls out of cache the loop becomes memory bound and SIMD barely helps. That is the roofline model: performance is capped by the lower of peak compute and (memory bandwidth × arithmetic intensity).</p>
+
+<h2 id="fs">Deep mechanics 5: false sharing</h2>
+<p>Two threads write different variables that happen to sit in the same cache line. Logically independent, physically the same line: every write needs exclusive ownership, so the line ping-pongs between cores and each write may cost a cross-core transfer instead of an L1 hit.</p>
+<figure class="fig"><svg viewBox="0 0 760 200" role="img" aria-label="Two cores repeatedly invalidating each other's copy of one cache line">
+<g font-size="13" fill="var(--ink)">
+<rect x="30" y="20" width="200" height="60" rx="8" fill="var(--paper)" stroke="var(--rule)"/><text x="130" y="45" text-anchor="middle">Core 0</text><text x="130" y="66" text-anchor="middle" fill="var(--mute)">writes counter[0]</text>
+<rect x="530" y="20" width="200" height="60" rx="8" fill="var(--paper)" stroke="var(--rule)"/><text x="630" y="45" text-anchor="middle">Core 1</text><text x="630" y="66" text-anchor="middle" fill="var(--mute)">writes counter[1]</text>
+<rect x="230" y="120" width="300" height="44" rx="6" fill="var(--or-soft)" stroke="var(--or)"/>
+<line x1="305" y1="120" x2="305" y2="164" stroke="var(--or)"/><line x1="380" y1="120" x2="380" y2="164" stroke="var(--or)"/><line x1="455" y1="120" x2="455" y2="164" stroke="var(--or)"/>
+<text x="267" y="147" text-anchor="middle">[0]</text><text x="342" y="147" text-anchor="middle">[1]</text><text x="417" y="147" text-anchor="middle">[2]</text><text x="492" y="147" text-anchor="middle">[3]</text>
+<text x="380" y="188" text-anchor="middle" fill="var(--mute)">one cache line</text>
+<path d="M150 80 C 170 110, 230 120, 260 120" fill="none" stroke="var(--bad)" stroke-width="2"/>
+<path d="M610 80 C 590 110, 400 110, 345 120" fill="none" stroke="var(--bad)" stroke-width="2"/>
+<text x="380" y="104" text-anchor="middle" fill="var(--bad)">invalidate ↔ invalidate</text>
+</g></svg><figcaption>Neither core shares data with the other, but the hardware only tracks whole lines.</figcaption></figure>
+<p>The benchmark's four threads each increment their own counter 50 million times: 81 ms when the counters share a line, 28 ms when each has its own 128-byte line, about 3 times faster with no change to the logic. On x86 servers with more cores and sockets the gap is often 5 to 20 times.</p>
+<p>Fixes: pad or align per-thread data to the line size (64 bytes on x86, 128 on Apple; C++ has <span class="mono">std::hardware_destructive_interference_size</span>, Java has <span class="mono">@Contended</span>, Go code uses explicit padding), give each thread a private accumulator and combine at the end, or shard counters (like Java's <span class="mono">LongAdder</span>). The LMAX Disruptor, a well-known low-latency queue, pads its sequence counters for exactly this reason.</p>
+<p><strong>True sharing</strong> is different: threads really do update the same variable (a global counter, a lock). Padding cannot help; you need to reduce sharing by design.</p>
+
+<h2 id="prof">How to profile</h2>
+<p>Order of operations: measure end to end, find the hot code with a sampling profiler, then ask the hardware counters why that code is slow.</p>
+<div class="tbl"><table class="stack">
+<thead><tr><th>Question</th><th>Tool</th><th>What to look at</th></tr></thead>
+<tbody>
+<tr><td>Where does time go?</td><td><span class="mono">perf record -g</span> + flame graph; py-spy, async-profiler, pprof, 0x/clinic for Node; Instruments on macOS</td><td>Widest frames in the flame graph</td></tr>
+<tr><td>Compute or memory bound?</td><td><span class="mono">perf stat -e cycles,instructions,cache-misses,branch-misses</span></td><td>IPC; misses per 1,000 instructions (MPKI)</td></tr>
+<tr><td>Which pipeline stage stalls?</td><td>Top-down analysis: <span class="mono">perf stat --topdown</span>, Intel VTune, AMD uProf</td><td>Front-end bound, bad speculation, back-end bound (memory or core), retiring</td></tr>
+<tr><td>Which line or instruction?</td><td><span class="mono">perf annotate</span>, VTune source view</td><td>Hot loads (cache misses), hot branches</td></tr>
+<tr><td>Is it false sharing?</td><td><span class="mono">perf c2c</span></td><td>HITM events: loads hitting a line modified in another core</td></tr>
+<tr><td>What is the ceiling?</td><td>Roofline (VTune Advisor), STREAM for bandwidth</td><td>Distance from the compute or bandwidth roof</td></tr>
+</tbody></table></div>
+<p>Top-down analysis (Yasin, 2014) is the senior-level answer. It splits pipeline slots into four buckets: <strong>retiring</strong> (useful work), <strong>bad speculation</strong> (mispredicts), <strong>front-end bound</strong> (instruction cache or decode starvation, common in huge binaries and JIT code) and <strong>back-end bound</strong> (memory stalls or busy execution units). The biggest bucket tells you which fix to try first.</p>
+<p>Benchmarking hygiene: warm up, pin threads, run several times and report the minimum or median with spread, watch out for turbo and thermal throttling, and stop the compiler deleting work you do not use (print a checksum, as the code below does). In microbenchmarks on managed runtimes use JMH (Java) or Criterion/Google Benchmark style harnesses rather than a hand-written timer.</p>
+
+<h2 id="fail">Trade-offs, failure modes and public war stories</h2>
+<ul>
+<li><strong>The sorted-array question.</strong> One of the most-viewed Stack Overflow questions ever asks why processing a sorted array is faster than an unsorted one. The answer is branch prediction, and the effect is exactly test 3 below.</li>
+<li><strong>AVX-512 slowing everything down.</strong> Cloudflare wrote in 2017 about Intel Skylake servers lowering their clock frequency when heavy AVX-512 code ran. One crypto routine using wide vectors slowed the rest of the work on that core. Wider SIMD is not free; newer Intel and AMD cores largely removed this penalty.</li>
+<li><strong>Meltdown and Spectre mitigations.</strong> Kernel page-table isolation added cost to every system call, so services with many small syscalls saw measurable regressions in 2018.</li>
+<li><strong>False sharing in "lock-free" code.</strong> Per-thread statistics stored in one array, or a queue's head and tail indices in the same line, scale negatively with cores. LMAX's Disruptor write-ups made the padding fix widely known.</li>
+<li><strong>Microbenchmarks that lie.</strong> The working set fits in cache in the benchmark but not in production, the branch predictor learns a repeating test input, or the compiler removes the loop. Validate with production-shaped data.</li>
+<li><strong>Optimizing the wrong layer.</strong> CPU tuning matters when the CPU is the bottleneck. A service that waits 40 ms on the database gets nothing from shaving 2 µs off a loop. Profile first.</li>
+<li><strong>Trade-offs.</strong> Padding wastes memory and cache; struct-of-arrays makes per-object code awkward; branchless code always does both sides; huge pages can increase memory use and latency spikes during compaction; aggressive inlining grows code and can make the program front-end bound.</li>
+</ul>
+
+<h2 id="code">Runnable code</h2>
+<p>Plain C with pthreads, no dependencies: five benchmarks for the five mechanisms in this lesson. Save as <span class="mono">cpu_perf.c</span>, then run <span class="mono">cc -O2 -pthread cpu_perf.c -o cpu_perf &amp;&amp; ./cpu_perf</span>. It uses Clang's loop pragmas for the SIMD test; on GCC the two SIMD functions behave the same unless you add <span class="mono">-fno-tree-vectorize</span> to the scalar one.</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>// cpu_perf.c - five micro-benchmarks that make CPU performance visible.
+// Build: cc -O2 -pthread cpu_perf.c -o cpu_perf &amp;&amp; ./cpu_perf
+// Each test prints a time per element/operation so the effect is obvious.
+// Numbers vary by machine; the ratios are the lesson.
+#include &lt;pthread.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;time.h&gt;
+
+static double now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &amp;t);
+    return t.tv_sec + t.tv_nsec * 1e-9;
+}
+
+static uint64_t rng = 88172645463325252ull;
+static uint64_t xr(void) { rng ^= rng &lt;&lt; 13; rng ^= rng &gt;&gt; 7; rng ^= rng &lt;&lt; 17; return rng; }
+
+// ---------------------------------------------------------------------------
+// 1. Memory hierarchy: dependent pointer chasing through a random cycle.
+// Every load needs the previous load&#x27;s result, so the CPU cannot overlap
+// them: time per hop is the load-to-use latency of whichever level holds
+// the working set.
+static void chase(void) {
+    for (volatile long w = 0; w &lt; 300000000; w++) {}  // spin so the core reaches full clock
+    puts(&quot;1. Pointer-chase latency vs working set (random cycle, 64-byte nodes)&quot;);
+    size_t sizes_kb[] = {16, 64, 256, 1024, 4096, 16384, 65536, 262144};
+    for (size_t s = 0; s &lt; sizeof sizes_kb / sizeof *sizes_kb; s++) {
+        size_t bytes = sizes_kb[s] * 1024, n = bytes / 64;
+        size_t *mem = aligned_alloc(128, n * 64);
+        size_t *perm = malloc(n * sizeof *perm);
+        for (size_t i = 0; i &lt; n; i++) perm[i] = i;
+        for (size_t i = n - 1; i &gt; 0; i--) { size_t j = xr() % (i + 1), t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+        for (size_t i = 0; i &lt; n; i++) mem[perm[i] * 8] = perm[(i + 1) % n] * 8;  // one cycle through all nodes
+        size_t p = 0, hops = 4000000;
+        for (size_t i = 0; i &lt; n; i++) p = mem[p];  // warm up
+        double ns = 1e9;
+        for (int rep = 0; rep &lt; 5; rep++) {  // best of 5 hides clock ramp-up and noise
+            double t0 = now();
+            for (size_t i = 0; i &lt; hops; i++) p = mem[p];
+            double t = (now() - t0) * 1e9 / hops;
+            if (t &lt; ns) ns = t;
+        }
+        printf(&quot;   %8zu KB : %6.2f ns per load%s\n&quot;, sizes_kb[s], ns, p == 1 ? &quot;!&quot; : &quot;&quot;);
+        free(mem); free(perm);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Spatial locality: same additions, different traversal order.
+#define N 4096
+static void traversal(void) {
+    puts(&quot;\n2. Summing a 4096x4096 int matrix (64 MB): row-major vs column-major&quot;);
+    int *m = malloc(sizeof(int) * N * N);
+    for (size_t i = 0; i &lt; (size_t)N * N; i++) m[i] = (int)(i &amp; 7);
+    long s1 = 0, s2 = 0;
+    double t0 = now();
+    for (int i = 0; i &lt; N; i++) for (int j = 0; j &lt; N; j++) s1 += m[(size_t)i * N + j];
+    double row = now() - t0;
+    t0 = now();
+    for (int j = 0; j &lt; N; j++) for (int i = 0; i &lt; N; i++) s2 += m[(size_t)i * N + j];
+    double col = now() - t0;
+    printf(&quot;   row-major    %7.1f ms (%.2f ns/elem)\n&quot;, row * 1e3, row * 1e9 / ((double)N * N));
+    printf(&quot;   column-major %7.1f ms (%.2f ns/elem)  -&gt; %.1fx slower, same sum: %s\n&quot;,
+           col * 1e3, col * 1e9 / ((double)N * N), col / row, s1 == s2 ? &quot;yes&quot; : &quot;no&quot;);
+    free(m);
+}
+
+// ---------------------------------------------------------------------------
+// 3. Branch prediction: identical work on sorted vs shuffled data.
+#define BN (1 &lt;&lt; 24)
+static int cmp(const void *a, const void *b) { return *(const uint8_t *)a - *(const uint8_t *)b; }
+__attribute__((noinline)) static long branchy(const uint8_t *d) {
+    long s = 0;
+    for (int i = 0; i &lt; BN; i++) {
+        if (d[i] &gt;= 128) { s += d[i]; __asm__ volatile(&quot;&quot; ::: &quot;memory&quot;); }  // barrier keeps a real branch
+    }
+    return s;
+}
+__attribute__((noinline)) static long branchless(const uint8_t *d) {
+    long s = 0;
+    for (int i = 0; i &lt; BN; i++) { long v = d[i]; s += v &amp; -(long)(v &gt;= 128); }
+    return s;
+}
+static void branches(void) {
+    puts(&quot;\n3. Branch prediction: sum values &gt;= 128 over 16M random bytes&quot;);
+    uint8_t *d = malloc(BN);
+    for (int i = 0; i &lt; BN; i++) d[i] = (uint8_t)xr();
+    double t0 = now(); long a = branchy(d); double shuf = now() - t0;
+    t0 = now(); long c = branchless(d); double bl = now() - t0;
+    qsort(d, BN, 1, cmp);
+    t0 = now(); long b = branchy(d); double sorted = now() - t0;
+    printf(&quot;   shuffled, branchy   %6.2f ns/elem\n&quot;, shuf * 1e9 / BN);
+    printf(&quot;   sorted,   branchy   %6.2f ns/elem  -&gt; %.1fx faster when the branch is predictable\n&quot;, sorted * 1e9 / BN, shuf / sorted);
+    printf(&quot;   shuffled, branchless%6.2f ns/elem  (sums equal: %s)\n&quot;, bl * 1e9 / BN, a == b &amp;&amp; b == c ? &quot;yes&quot; : &quot;no&quot;);
+    free(d);
+}
+
+// ---------------------------------------------------------------------------
+// 4. SIMD: the same loop with auto-vectorization disabled and enabled.
+#define VN (1 &lt;&lt; 20)
+__attribute__((noinline)) static void saxpy_scalar(float *y, const float *x, float a) {
+#pragma clang loop vectorize(disable) interleave(disable)
+    for (int i = 0; i &lt; VN; i++) y[i] = a * x[i] + y[i];
+}
+__attribute__((noinline)) static void saxpy_simd(float *y, const float *x, float a) {
+#pragma clang loop vectorize(enable) interleave(enable)
+    for (int i = 0; i &lt; VN; i++) y[i] = a * x[i] + y[i];
+}
+static void simd(void) {
+    puts(&quot;\n4. SIMD: y = a*x + y over 1M floats (4 MB each, fits in L2), 200 reps&quot;);
+    float *x = aligned_alloc(64, VN * 4), *y = aligned_alloc(64, VN * 4);
+    for (int i = 0; i &lt; VN; i++) { x[i] = (float)(i % 13); y[i] = 1.0f; }
+    double t0 = now();
+    for (int r = 0; r &lt; 200; r++) saxpy_scalar(y, x, 0.5f);
+    double sc = now() - t0;
+    t0 = now();
+    for (int r = 0; r &lt; 200; r++) saxpy_simd(y, x, 0.5f);
+    double ve = now() - t0;
+    double ops = 2.0 * VN * 200;  // one multiply + one add per element
+    printf(&quot;   scalar     %6.1f ms  %5.1f GFLOP/s\n&quot;, sc * 1e3, ops / sc / 1e9);
+    printf(&quot;   vectorized %6.1f ms  %5.1f GFLOP/s  -&gt; %.1fx  (y[7]=%.0f)\n&quot;, ve * 1e3, ops / ve / 1e9, sc / ve, y[7]);
+    free(x); free(y);
+}
+
+// ---------------------------------------------------------------------------
+// 5. False sharing: 4 threads each increment their own counter.
+#define THREADS 4
+#define ITERS 50000000L
+struct packed { volatile long c[THREADS]; };                       // all counters in one cache line
+struct padded { struct { volatile long c; char pad[120]; } s[THREADS]; };  // one 128-byte line each
+static struct packed P __attribute__((aligned(128)));
+static struct padded Q __attribute__((aligned(128)));
+static void *work_packed(void *a) { long i = (long)a; for (long k = 0; k &lt; ITERS; k++) P.c[i]++; return 0; }
+static void *work_padded(void *a) { long i = (long)a; for (long k = 0; k &lt; ITERS; k++) Q.s[i].c++; return 0; }
+static double run(void *(*f)(void *)) {
+    pthread_t t[THREADS];
+    double t0 = now();
+    for (long i = 0; i &lt; THREADS; i++) pthread_create(&amp;t[i], 0, f, (void *)i);
+    for (int i = 0; i &lt; THREADS; i++) pthread_join(t[i], 0);
+    return now() - t0;
+}
+static void false_sharing(void) {
+    puts(&quot;\n5. False sharing: 4 threads x 50M increments of their OWN counter&quot;);
+    double a = run(work_packed), b = run(work_padded);
+    printf(&quot;   counters in one cache line  %6.0f ms\n&quot;, a * 1e3);
+    printf(&quot;   one counter per cache line  %6.0f ms  -&gt; %.1fx faster with padding\n&quot;, b * 1e3, a / b);
+}
+
+int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    chase();
+    traversal();
+    branches();
+    simd();
+    false_sharing();
+    return 0;
+}
+</code></pre>
+<p>Output from a real run on an Apple Silicon laptop:</p>
+<pre><code>1. Pointer-chase latency vs working set (random cycle, 64-byte nodes)
+         16 KB :   0.91 ns per load
+         64 KB :   0.91 ns per load
+        256 KB :   4.79 ns per load
+       1024 KB :   4.49 ns per load
+       4096 KB :   7.02 ns per load
+      16384 KB :  11.74 ns per load
+      65536 KB :  76.34 ns per load
+     262144 KB :  92.74 ns per load
+
+2. Summing a 4096x4096 int matrix (64 MB): row-major vs column-major
+   row-major        6.4 ms (0.38 ns/elem)
+   column-major    49.2 ms (2.93 ns/elem)  -&gt; 7.7x slower, same sum: yes
+
+3. Branch prediction: sum values &gt;= 128 over 16M random bytes
+   shuffled, branchy     2.71 ns/elem
+   sorted,   branchy     0.35 ns/elem  -&gt; 7.8x faster when the branch is predictable
+   shuffled, branchless  0.05 ns/elem  (sums equal: yes)
+
+4. SIMD: y = a*x + y over 1M floats (4 MB each, fits in L2), 200 reps
+   scalar       52.6 ms    8.0 GFLOP/s
+   vectorized   17.5 ms   23.9 GFLOP/s  -&gt; 3.0x  (y[7]=1401)
+
+5. False sharing: 4 threads x 50M increments of their OWN counter
+   counters in one cache line      81 ms
+   one counter per cache line      28 ms  -&gt; 2.9x faster with padding
+</code></pre>
+<p>Read the numbers: L1 hits about 0.9 ns (4 cycles), then 4 to 7 ns while the set fits in L2, about 12 ns near the edge of L2 with more TLB misses, and 76 to 93 ns once every hop goes to DRAM, a 100 times spread. Column-major is 8 times slower than row-major for the same sum. Sorting makes the branchy loop 8 times faster. SIMD gives 3 times. Padding removes most of the false-sharing cost. Your numbers will differ; the ratios will not move much.</p>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Big-O decides speed."</strong> Same complexity, 8 to 50 times apart: row versus column order, list versus array. Constants are dominated by memory access patterns.</li>
+<li><strong>"A cache miss costs one memory access."</strong> It costs hundreds of cycles, and with pointer chasing the misses cannot overlap.</li>
+<li><strong>"Cache lines are 64 bytes."</strong> On x86 and most ARM servers, yes. Apple M-series uses 128. Pad to the target's line size, or use the language constant.</li>
+<li><strong>"More threads means faster."</strong> Not if they write the same line (false or true sharing) or saturate memory bandwidth.</li>
+<li><strong>"Branchless is always faster."</strong> Only when the branch is unpredictable. A well-predicted branch costs about nothing.</li>
+<li><strong>"The compiler will vectorize it."</strong> Not with aliasing pointers, float reductions without reassociation, or calls in the loop. Check the compiler report.</li>
+<li><strong>"volatile makes it thread-safe."</strong> It stops the compiler caching a value in a register; it gives no atomicity or ordering. Use atomics. (The benchmark uses volatile only to keep the stores in the loop.)</li>
+<li><strong>"cache-misses from perf tells me everything."</strong> The generic event means different things on different CPUs (often last-level misses). Use MPKI on specific events and top-down analysis.</li>
+<li><strong>Timing one run.</strong> No warm-up, no repetition, turbo and noise included, and often the compiler has removed the work.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Find your cache sizes.</strong> Extend test 1 to 30 working-set sizes between 4 KB and 512 MB and plot the curve. Mark where L1, L2, L3 (or system cache) and the TLB reach end, and check them against <span class="mono">lscpu</span> or <span class="mono">sysctl hw</span>. Then repeat with sequential instead of random order and explain why the curve almost disappears.</li>
+<li><strong>Break the dependency chain.</strong> Write a float sum over 100 M elements with one accumulator, then 2, 4 and 8. Measure, read the disassembly, and explain the plateau using add latency and the number of FP units. Then try <span class="mono">-ffast-math</span> and explain why the result can differ in the last digits.</li>
+<li><strong>Profile a real service.</strong> Take any CPU-heavy endpoint you own (JSON serialization, a regex, a hash join) and produce a flame graph under load. Pick the widest frame, gather IPC and MPKI for it, classify it with top-down analysis, make one change, and report before and after p50 and p99.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Ulrich Drepper, "What Every Programmer Should Know About Memory" (2007): caches, TLBs, NUMA, still the classic.</li>
+<li>Hennessy and Patterson, <em>Computer Architecture: A Quantitative Approach</em>: pipelines, caches and ILP from the source.</li>
+<li>Denis Bakhvalov, <em>Performance Analysis and Tuning on Modern CPUs</em> (free online): perf, top-down, practical case studies.</li>
+<li>Ahmad Yasin, "A Top-Down Method for Performance Analysis and Counters Architecture" (ISPASS 2014).</li>
+<li>Agner Fog, optimization manuals and instruction tables: latencies and throughputs per CPU.</li>
+<li>Intel 64 and IA-32 Architectures Optimization Reference Manual; Arm Neoverse software optimization guides.</li>
+<li>Brendan Gregg, <em>Systems Performance</em> (2nd ed.) and his flame graph and <span class="mono">perf</span> pages.</li>
+<li>Samuel Williams et al., "Roofline: An Insightful Visual Performance Model" (CACM 2009).</li>
+<li>Geoff Langdale and Daniel Lemire, "Parsing Gigabytes of JSON per Second" (VLDB Journal 2019), the simdjson paper.</li>
+<li>Martin Thompson et al., LMAX Disruptor technical paper and the "Mechanical Sympathy" blog: false sharing and cache-friendly queues.</li>
+<li>Cloudflare blog, "On the dangers of Intel's frequency scaling" (2017).</li>
+<li>Kocher et al., "Spectre Attacks: Exploiting Speculative Execution" (2018).</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("src").textContent);$("cp").textContent="Copied";}catch(e){$("cp").textContent="Select and copy";}setTimeout(()=>{$("cp").textContent="Copy";},1500);});
+
+// Measured on the test laptop by cpu_perf.c (test 1).
+const M=[[16,0.91],[64,0.91],[256,4.79],[1024,4.49],[4096,7.02],[16384,11.74],[65536,76.34],[262144,92.74]];
+const lvl=kb=>kb<=128?"L1":kb<=16384?"L2":"DRAM";
+const note={L1:"The whole working set sits in L1: every hop is about 4 cycles. Loops over small arrays, hot structs and the stack live here.",L2:"Out of L1 but inside the shared L2. Each hop costs 5 to 13 times an L1 hit, and TLB misses start adding up near the top of this range.",DRAM:"Every hop goes to main memory. This is a linked list, a tree of heap nodes or a big hash table under random access: around 100 times slower than L1."};
+const fmt=kb=>kb>=1024?(kb/1024)+" MB":kb+" KB";
+const s=$("lsvg");
+function draw(){const W=s.clientWidth||600,H=s.clientHeight||320,narrow=W<520,ml=narrow?40:52,mr=14,mt=16,mb=34,pw=W-ml-mr,ph=H-mt-mb;
+ const lx=Math.log2(8),hx=Math.log2(524288),ly=Math.log10(0.5),hy=Math.log10(200);
+ const X=kb=>ml+(Math.log2(kb)-lx)/(hx-lx)*pw,Y=ns=>mt+(1-(Math.log10(ns)-ly)/(hy-ly))*ph;
+ const i=+$("wsr").value;let h="";
+ const bands=[[8,128,"L1"],[128,16384,"L2 (shared)"],[16384,524288,"DRAM"]];
+ bands.forEach(([a,b,t],k)=>{h+='<rect x="'+X(a)+'" y="'+mt+'" width="'+(X(b)-X(a))+'" height="'+ph+'" fill="'+(k%2?"var(--code)":"var(--bg)")+'"/><text x="'+(X(a)+6)+'" y="'+(mt+16)+'" font-size="13" fill="var(--mute)">'+t+'</text>';});
+ [1,10,100].forEach(v=>{h+='<line x1="'+ml+'" x2="'+(W-mr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--rule)"/><text x="'+(ml-6)+'" y="'+(Y(v)+4)+'" font-size="13" text-anchor="end" fill="var(--mute)">'+v+' ns</text>';});
+ M.forEach(([kb],k)=>{if(narrow&&k%2)return;h+='<text x="'+X(kb)+'" y="'+(H-10)+'" font-size="13" text-anchor="middle" fill="var(--mute)">'+fmt(kb)+'</text>';});
+ h+='<path d="'+M.map(([kb,ns],k)=>(k?"L":"M")+X(kb).toFixed(1)+" "+Y(ns).toFixed(1)).join("")+'" fill="none" stroke="var(--or)" stroke-width="3"/>';
+ M.forEach(([kb,ns],k)=>{h+='<circle cx="'+X(kb)+'" cy="'+Y(ns)+'" r="'+(k===i?8:4)+'" fill="'+(k===i?"var(--or)":"var(--paper)")+'" stroke="var(--or)" stroke-width="2"/>';});
+ const [kb,ns]=M[i];h+='<text x="'+Math.min(X(kb)+10,W-mr-70)+'" y="'+(Y(ns)-12)+'" font-size="14" font-weight="600" fill="var(--ink)">'+ns.toFixed(1)+' ns</text>';
+ s.innerHTML=h;}
+function upd(){const i=+$("wsr").value,[kb,ns]=M[i],L=lvl(kb);$("wsV").textContent=fmt(kb);$("sNs").textContent=ns.toFixed(1)+" ns";$("sLvl").textContent=L;$("sCy").textContent=Math.round(ns*4);$("sX").textContent=Math.round(ns/M[0][1])+"x";$("sNote").textContent=note[L];draw();}
+$("wsr").addEventListener("input",upd);
+const ro=new ResizeObserver(draw);ro.observe(s);upd();
+
+const LAD=[["L1 hit","~1 ns","0.9 ns",1],["Branch mispredict","~4-5 ns","",4.5],["L2 hit","~3-5 ns","4.5-7 ns",5],["L3 / edge of L2","~10-20 ns","11.7 ns",12],["Cross-core line transfer","~40-100 ns","",60],["DRAM","~80-100 ns","76-93 ns",90],["NVMe read","~10-100 µs","",20000]];
+$("lad").innerHTML=LAD.map(([n,t,m,v])=>'<li><span>'+n+'</span><span><div class="b" style="width:'+(Math.log10(v)/Math.log10(20000)*100+4).toFixed(1)+'%"></div><span style="font-size:13px;color:var(--mute)">'+(m?"measured "+m:"")+'</span></span><span class="v">'+t+'</span></li>').join("");
+
+const lanes=$("lanes");
+{let h="";const a=[1,2,3,4],b=[10,20,30,40];
+ a.forEach((v,k)=>{const y=44+k*28;h+='<rect x="20" y="'+y+'" width="44" height="22" rx="3" fill="var(--paper)" stroke="var(--rule)"/><text x="42" y="'+(y+16)+'" font-size="13" text-anchor="middle" fill="var(--ink)">'+v+'</text><text x="76" y="'+(y+16)+'" font-size="13" fill="var(--mute)">+</text><rect x="90" y="'+y+'" width="44" height="22" rx="3" fill="var(--paper)" stroke="var(--rule)"/><text x="112" y="'+(y+16)+'" font-size="13" text-anchor="middle" fill="var(--ink)">'+b[k]+'</text><text x="146" y="'+(y+16)+'" font-size="13" fill="var(--mute)">=</text><rect x="160" y="'+y+'" width="44" height="22" rx="3" fill="var(--or-soft)" stroke="var(--or)"/><text x="182" y="'+(y+16)+'" font-size="13" text-anchor="middle" fill="var(--ink)">'+(v+b[k])+'</text>';});
+ [[400,a,"var(--paper)","var(--rule)",60],[400,b,"var(--paper)","var(--rule)",96],[400,a.map((v,k)=>v+b[k]),"var(--or-soft)","var(--or)",140]].forEach(([x,arr,f,st,y])=>{arr.forEach((v,k)=>{h+='<rect x="'+(x+k*62)+'" y="'+(y-14)+'" width="60" height="26" fill="'+f+'" stroke="'+st+'"/><text x="'+(x+k*62+30)+'" y="'+(y+4)+'" font-size="13" text-anchor="middle" fill="var(--ink)">'+v+'</text>';});});
+ h+='<text x="660" y="82" font-size="13" fill="var(--mute)">+</text><text x="660" y="126" font-size="13" fill="var(--mute)">=</text>';
+ lanes.innerHTML=h;}
+
+const G=[
+["Junior","Why is iterating an array faster than iterating a linked list with the same number of elements?","The array is contiguous: each 64-byte line brings 16 ints, and the hardware prefetcher streams lines ahead of you. A linked list scatters nodes on the heap, so each step is a dependent load to an unknown address: no prefetching, no overlap, and often a cache miss of 80 to 100 ns per node. Same O(n), often 10 to 100 times slower."],
+["Junior","What is a cache line, and why does it matter to software?","The unit caches move: 64 bytes on x86 and most ARM servers, 128 on Apple M-series. Reading one byte brings the whole line, so neighbouring data is nearly free (spatial locality). It also defines the unit of sharing between cores, which is why false sharing exists."],
+["Junior","Give rough latencies for L1, L2, L3 and DRAM.","About 1 ns (4 cycles), 3 to 5 ns (12 to 18 cycles), 10 to 20 ns (40 to 60 cycles), and 80 to 100 ns (300+ cycles). An SSD read is 10 to 100 µs. The point is the ratios: each level is several times slower, DRAM about 100 times L1."],
+["Mid","Why is summing a matrix column by column slower than row by row in C?","C stores rows contiguously. Row order walks memory sequentially, using every byte of each line and letting the prefetcher run ahead. Column order jumps by a full row each step (16 KB for a 4096-int row), touching a new line and often a new page every element, so it is bound by misses and TLB walks. The benchmark measured about 8 times."],
+["Mid","Explain branch misprediction and how you would reduce its cost.","The front end guesses branch outcomes to keep the pipeline full; a wrong guess flushes speculative work, costing about 15 to 20 cycles. Reduce it by making branches predictable (sort or partition data, group similar work), removing them (conditional moves, masks, lookup tables), or restructuring so the common case is straight-line code. Confirm with branch-misses from perf before and after."],
+["Mid","What is false sharing and how do you detect and fix it?","Threads write different variables in the same cache line; coherence forces the line to bounce between cores on each write. Detect with perf c2c (HITM events), or by seeing poor scaling of per-thread counters. Fix by padding or aligning per-thread data to the line size, using thread-local accumulators merged at the end, or sharded counters like LongAdder."],
+["Mid","What stops a compiler from auto-vectorizing a loop?","Possible pointer aliasing, loop-carried dependencies, calls or complex control flow inside the loop, non-contiguous or gather-heavy access, unknown trip counts with awkward tails, and floating-point reductions (reassociation changes rounding, so it needs -ffast-math or explicit permission). Use restrict, simpler loops, struct-of-arrays layout, and read the vectorization report."],
+["Senior","A service's p99 regressed after a refactor that did not change algorithms. How do you investigate?","Reproduce under production-shaped load, compare flame graphs before and after (differential flame graphs), then compare counters on the hot path: IPC, cache MPKI, branch-misses, front-end stalls. Typical culprits: a data structure change that added pointer chasing or grew a hot struct past a line, new allocation churn, a lock or shared counter (true or false sharing), code growth that made the binary front-end bound, or a dependency pulling in slower paths. Bisect if needed."],
+["Senior","How does out-of-order execution hide memory latency, and when can't it?","The core keeps hundreds of instructions in a reorder buffer and executes any whose inputs are ready, so independent loads overlap (memory-level parallelism) while one waits. It fails when each load depends on the previous one (pointer chasing), when the ROB or load buffers fill during a long miss, or when a misprediction throws the overlapped work away."],
+["Senior","Explain IPC and what values tell you.","Instructions retired per cycle. Modern cores can retire 4 to 8. Below about 1 on a CPU-heavy workload usually means stalls (memory or mispredicts); 2 to 4 is healthy. It is not a goal by itself: a SIMD version can have lower IPC and still be much faster because each instruction does more work. Pair it with top-down analysis."],
+["Senior","What is the TLB, and why do databases use huge pages?","The translation lookaside buffer caches virtual-to-physical page translations. With 4 KB pages, about 1,500 entries cover only 6 MB, so large random-access working sets miss the TLB and pay page walks of several dependent memory reads. 2 MB pages give 512 times the reach per entry, cutting TLB misses for buffer pools and heaps. The costs are memory fragmentation and possible latency spikes from compaction with transparent huge pages."],
+["Senior","When does SIMD stop helping?","When the loop becomes memory bound: if each element needs bytes from DRAM and only a couple of operations, bandwidth caps throughput no matter how wide the vectors are (the roofline model). Also when branches or gathers dominate, data is in array-of-structs layout, or on older Intel CPUs where heavy AVX-512 lowered the core frequency."],
+["Staff","How would you design a hash table for a hot path in a high-throughput service?","Open addressing over a flat array (Swiss table or Robin Hood), small metadata bytes per slot probed with SIMD, keys stored inline when small to avoid pointer chasing, power-of-two capacity with a good hash mixing function, load factor around 0.875 for Swiss tables, and lookups that touch one or two lines. Avoid chaining and per-node allocations. Measure with production key distributions; tail behaviour under adversarial keys matters too."],
+["Staff","How do you scale a counter incremented by 64 threads millions of times per second?","A single atomic is true sharing: every increment fights over one line. Shard it: per-thread or per-core cells, each padded to its own line, summed on read (Java's LongAdder, per-CPU counters in the Linux kernel). Reads become O(shards) and slightly stale, which is fine for metrics. If exact ordering matters, batch updates locally and flush periodically."],
+["Staff","Explain top-down microarchitecture analysis and how it guides optimization.","Pipeline issue slots are classified into retiring, bad speculation, front-end bound and back-end bound (split into memory bound and core bound). Optimize the largest bucket: memory bound means improve layout and locality or prefetch; bad speculation means fix unpredictable branches; front-end bound means reduce code size, improve layout (PGO, BOLT), fewer indirect calls; core bound means break dependency chains or use SIMD. High retiring means you need a better algorithm or fewer instructions."],
+["Staff","Design choice: row store vs column store for an analytics query engine, from a CPU perspective.","Columnar layout gives contiguous, homogeneous streams per column: fewer bytes read for queries touching few columns, better compression, and tight vectorized loops (process batches of 1,000 to 4,000 values with SIMD, as ClickHouse and DuckDB do). Row stores suit point lookups and updates of whole records. Vectorized or compiled execution also cuts per-row interpretation overhead and branch mispredicts."],
+["Staff","How did Spectre change CPU performance assumptions for backend systems?","It showed speculation leaks data through cache timing. Mitigations (KPTI, retpolines, IBRS, flushing on context switch) made syscalls, context switches and indirect branches more expensive, hurting syscall-heavy services, VMs and databases. It pushed designs toward fewer syscalls (batching, io_uring), fewer context switches, and careful choice of mitigations by threat model."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["Roughly how many times slower is a DRAM access than an L1 hit?",["2x","10x","100x","10,000x"],2,"About 1 ns versus 80 to 100 ns."],
+["Cache line size on Apple M-series CPUs is…",["32 B","64 B","128 B","4 KB"],2,"x86 and most ARM servers use 64 B."],
+["Two threads increment separate fields of one 64-byte struct and scale badly. This is…",["True sharing","False sharing","A TLB miss","A conflict miss"],1,"Different variables, same line."],
+["Why is the sorted array version of a branchy loop faster?",["Better cache use","The branch becomes predictable","Fewer instructions","SIMD"],1,"Same instructions, far fewer mispredictions."],
+["Which access pattern defeats hardware prefetching?",["Sequential","Constant small stride","Dependent pointer chasing","Reading an array backwards"],2,"The next address is unknown until the load returns."],
+["A float sum does not auto-vectorize at -O2. Most likely reason:",["Floats can't use SIMD","Reordering float adds changes the result","The loop is too short","Arrays are aligned"],1,"Needs -ffast-math or explicit reassociation."],
+["perf c2c is used to find…",["Branch mispredicts","False sharing","Memory leaks","Lock order bugs"],1,"It reports loads hitting lines modified by another core (HITM)."],
+["In top-down analysis, a large 'back-end bound: memory' share means you should first…",["Unroll loops","Improve data layout and locality","Add threads","Inline functions"],1,"The core is waiting for data."],
+["Huge pages mainly help by…",["Making DRAM faster","Increasing TLB reach","Shrinking cache lines","Removing page faults entirely"],1,"Fewer translations needed for the same memory."],
+["Low IPC with a large speedup after vectorizing is…",["Impossible","Expected: each instruction does more work","A measurement error","Caused by false sharing"],1,"IPC is not the goal; time is."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let sc=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)sc++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=sc+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
