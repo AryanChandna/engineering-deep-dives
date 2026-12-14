@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Diffusion models end to end</title>
+<meta name="claude:search" content="An in-depth engineering lesson on diffusion models and image generation: forward noising, noise schedules, the denoising objective, DDPM and DDIM sampling, U-Nets and diffusion transformers, latent diffusion, classifier-free guidance, ControlNet, LoRA, flow matching and distillation. It opens with an interactive 2D sampler where points turn from noise into clusters, then diagrams, runnable Python with real output, interview questions with hidden answers and a scored quiz.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: a lab instrument that shows noise turning into data step by step
+   PICTURE: an interactive 2D sampler at the top: 300 points denoised into eight clusters
+   COLOUR and TYPE: aluminium ground, black ink, one orange for samples; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams and tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.ctl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px}
+select{font:16px "Geist",sans-serif;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+.sim{position:relative;height:360px}
+.sim svg{position:absolute;inset:0;width:100%;height:100%}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:10px}
+.sum div{border:1px solid var(--rule);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.sum span{display:block;font-size:13px;color:var(--mute)}
+.sum strong{font:600 1.25rem "Geist Mono",monospace;white-space:nowrap}
+.sum .hot strong{color:var(--or)}
+.rows{list-style:none;padding:0;margin:14px 0}
+.rows li{display:grid;grid-template-columns:8em minmax(0,1fr) 4.5em;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--rule);max-width:none;font-size:15px}
+.rows .b{height:12px;background:var(--or);border-radius:3px}
+.rows .v{text-align:right;font-family:"Geist Mono",monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · AI/ML · 14 Dec 2026</div>
+<h1>Diffusion models and image generation, end to end</h1>
+<p class="lede">A diffusion model learns one thing: given a noisy sample, predict the noise. Run that prediction backwards from pure static and data appears. Below, 300 points start as Gaussian noise and are denoised into an 8-cluster dataset by an exact denoiser, the function a perfectly trained network would learn. Change the steps and the guidance and watch what breaks.</p>
+</header>
+
+<section class="hero" aria-label="2D diffusion sampler">
+<div class="ctl2">
+<label for="steps">Sampler steps: <span id="stV">25</span><input type="range" id="steps" min="2" max="60" value="25"></label>
+<label for="cls">Condition<select id="cls"><option value="">None (unconditional)</option><option value="A" selected>Class A (right half)</option><option value="B">Class B (left half)</option></select></label>
+<label for="gw">Guidance scale w: <span id="gwV">1.0</span><input type="range" id="gw" min="0" max="80" value="10"></label>
+<label for="tt">Show step: <span id="ttV">end</span><input type="range" id="tt" min="0" max="100" value="100"></label>
+</div>
+<div class="sim"><svg id="dsvg" role="img" aria-label="Points moving from Gaussian noise to eight clusters on a ring"></svg></div>
+<div class="sum">
+<div class="hot"><span>On a mode (within 3σ)</span><strong id="sOn">0%</strong></div>
+<div><span>Modes covered</span><strong id="sCov">0/8</strong></div>
+<div><span>Class purity</span><strong id="sPur">-</strong></div>
+<div><span>Network calls</span><strong id="sNfe">0</strong></div>
+</div>
+<p id="sNote" style="font-size:14px;color:var(--mute);margin:10px 0 0"></p>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#fwd">Forward process</a><a href="#train">Training</a><a href="#samp">Sampling</a><a href="#arch">Architecture</a><a href="#ldm">Latent diffusion</a><a href="#cfg">Guidance</a><a href="#ctl">Control</a><a href="#fast">Fast sampling</a><a href="#fail">Failure modes</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>Since 2021 diffusion models have produced most state-of-the-art images (Stable Diffusion, DALL-E 2 and 3, Imagen, Midjourney, Flux), and the same machinery now drives video (Sora-style video transformers), audio, molecules and robot policies. They displaced GANs because they train stably (a plain regression loss, no adversary), cover all modes of the data instead of collapsing onto a few, and scale predictably with compute.</p>
+<p>The mental model in three lines:</p>
+<ol>
+<li><strong>Destroying data is easy.</strong> Add a little Gaussian noise many times and any image becomes static. This forward process has no parameters.</li>
+<li><strong>Undoing one small step is learnable.</strong> A slightly noisy image has a well-defined "most likely cleaner version". A network learns to predict the noise that was added, at every noise level.</li>
+<li><strong>Generation is iterated denoising.</strong> Start from pure noise and repeatedly remove the predicted noise. Each step is a small, easy correction; together they turn static into a sample from the data distribution.</li>
+</ol>
+<p>The deeper view: predicting the noise is the same as estimating the <strong>score</strong>, the gradient of log-density ∇ log p(x), at each noise level. The sampler follows that gradient uphill toward likely data while noise keeps it exploring. Every family of methods (DDPM, score SDEs, flow matching) is a variation on that idea.</p>
+
+<h2 id="fwd">Deep mechanics 1: the forward process and noise schedules</h2>
+<p>Each step scales the signal down a little and adds noise: <span class="mono">q(x_t | x_{t-1}) = N(√(1−β_t)·x_{t-1}, β_t·I)</span>. Because Gaussians compose, you can jump straight to any step:</p>
+<div class="math">x_t = √ᾱ_t · x_0 + √(1 − ᾱ_t) · ε,   ε ~ N(0, I),   ᾱ_t = ∏_{s≤t} (1 − β_s)</div>
+<p>That closed form is what makes training cheap: no simulation, just pick a random t and noise the clean example in one line. The signal-to-noise ratio is <span class="mono">SNR(t) = ᾱ_t / (1 − ᾱ_t)</span>, falling from very high to almost zero.</p>
+<p>The original DDPM used T = 1000 steps with β rising linearly from 1e-4 to 0.02. The run below shows that schedule destroys signal fast: only 7.9% of ᾱ remains halfway through. The cosine schedule (Nichol and Dhariwal, 2021) keeps 49% at the halfway point, spending more steps at useful noise levels, which improves quality, especially at low resolution.</p>
+<ul class="rows" id="sched"></ul>
+<figure class="fig"><svg viewBox="0 0 760 170" role="img" aria-label="An image of a circle progressively noised from t equals 0 to t equals T">
+<g id="strip"></g></svg><figcaption>Forward process on a simple shape: the structure is gone well before t = T under the linear schedule.</figcaption></figure>
+<p>Two details interviewers like: the forward process is <strong>variance preserving</strong> (if x_0 has unit variance, so does every x_t), and the final ᾱ_T should be essentially zero. Lin et al. (2024) showed some popular schedules leave a little signal at t = T, so the model never learns to start from pure noise, which is why Stable Diffusion 1.x struggled to produce very dark or very bright images. The fix is a zero-terminal-SNR schedule.</p>
+
+<h2 id="train">Deep mechanics 2: what the network learns</h2>
+<p>The training loop of DDPM (Ho, Jain and Abbeel, 2020) is almost embarrassingly simple:</p>
+<pre><code>repeat:
+    x0  = sample from dataset
+    t   = uniform(1, T)
+    eps = normal(0, I)
+    xt  = sqrt(abar[t]) * x0 + sqrt(1 - abar[t]) * eps
+    loss = || eps - model(xt, t) ||^2        # "simple" loss
+    gradient step on loss</code></pre>
+<p>This is a re-weighted version of the variational bound on log-likelihood, and also <strong>denoising score matching</strong>: the optimal predictor satisfies <span class="mono">ε̂(x_t, t) = −√(1−ᾱ_t) · ∇ log p_t(x_t)</span>. The best possible prediction is the posterior mean of the noise, <span class="mono">E[ε | x_t]</span>, which for a known mixture can be written down exactly. The code and the hero above use that exact function, so what you see is the sampler with a perfect model.</p>
+<p>Parameterizations: predict the noise ε (DDPM, Stable Diffusion 1.x), predict the clean x_0 (some cascaded models), or predict the velocity <span class="mono">v = √ᾱ·ε − √(1−ᾱ)·x_0</span> (Salimans and Ho, 2022), which behaves well at both ends of the schedule and is used by SD 2.x and many video models. Flow matching predicts <span class="mono">ε − x_0</span> along a straight path.</p>
+
+<h2 id="samp">Deep mechanics 3: sampling</h2>
+<p><strong>DDPM (ancestral) sampling</strong> runs all T steps: <span class="mono">x_{t−1} = (x_t − β_t/√(1−ᾱ_t)·ε̂) / √(1−β_t) + σ_t·z</span>, adding fresh noise each step. Faithful but slow: 1,000 network calls per image.</p>
+<p><strong>DDIM</strong> (Song, Meng and Ermon, 2020) uses the same trained model but a non-Markovian process that can skip steps. With η = 0 it is deterministic: estimate x_0, then move to the next chosen noise level along the predicted direction. 25 to 50 steps match 1,000 DDPM steps, and the same starting noise always gives the same image, which enables image inversion and editing.</p>
+<p><strong>The ODE view.</strong> Song et al. (2021) showed the forward process is an SDE whose reverse has a deterministic twin, the probability-flow ODE. Sampling becomes numerically solving an ODE, so better solvers mean fewer steps: Heun's method in EDM (Karras et al., 2022), DPM-Solver++ (good images in 15 to 25 steps), UniPC. EDM reached FID 1.79 on CIFAR-10 with 35 network evaluations.</p>
+<p>The run below shows the trade-off with a perfect model: DDIM at 50 steps matches the data (99.3% on a mode), 10 steps is still 94.5%, 4 steps drops to 34%, and 2 steps puts every sample at the centre of the ring. That last case is the key insight: <strong>one big step returns the average of all plausible images</strong>, which is a blur. Few-step generation needs distillation or a different training objective, not just a bigger step.</p>
+
+<h2 id="arch">Deep mechanics 4: the network</h2>
+<figure class="fig"><svg viewBox="0 0 760 250" role="img" aria-label="U-Net with downsampling and upsampling paths, skip connections, timestep embedding and cross-attention to text">
+<g font-size="13" fill="var(--ink)">
+<rect x="20" y="30" width="90" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="65" y="55" text-anchor="middle">64×64×4</text>
+<rect x="130" y="80" width="90" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="175" y="105" text-anchor="middle">32×32</text>
+<rect x="240" y="130" width="90" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="285" y="155" text-anchor="middle">16×16</text>
+<rect x="335" y="180" width="90" height="40" rx="6" fill="var(--or-soft)" stroke="var(--or)"/><text x="380" y="205" text-anchor="middle">8×8 middle</text>
+<rect x="430" y="130" width="90" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="475" y="155" text-anchor="middle">16×16</text>
+<rect x="540" y="80" width="90" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="585" y="105" text-anchor="middle">32×32</text>
+<rect x="650" y="30" width="90" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="695" y="55" text-anchor="middle">ε̂ 64×64×4</text>
+<path d="M110 50 H650 M220 100 H540 M330 150 H430" stroke="var(--mute)" stroke-dasharray="5 4" fill="none"/>
+<text x="380" y="44" text-anchor="middle" fill="var(--mute)">skip connections</text>
+<path d="M110 60 L130 90 M220 110 L240 140 M330 160 L345 180 M415 180 L430 160 M520 140 L540 110 M630 90 L650 60" stroke="var(--ink)" fill="none"/>
+<text x="20" y="240" fill="var(--mute)">Every block also receives: timestep t (sinusoidal embedding → MLP) and text tokens (cross-attention).</text>
+</g></svg><figcaption>A latent U-Net: ResNet blocks, self-attention at low resolutions, cross-attention to the prompt in each attention block.</figcaption></figure>
+<p>The classic denoiser is a <strong>U-Net</strong>: ResNet blocks that downsample then upsample, with skip connections so fine detail survives, self-attention at the coarse resolutions, the timestep fed in as a sinusoidal embedding through an MLP (scaling and shifting the normalization layers), and the text prompt injected by <strong>cross-attention</strong>: queries come from image features, keys and values from text-encoder tokens. Stable Diffusion 1.5's U-Net has about 860M parameters; SDXL's about 2.6B.</p>
+<p>Newer models replace the U-Net with a <strong>Diffusion Transformer</strong> (DiT, Peebles and Xie, 2022): patchify the latent into tokens, run a transformer with adaptive layer norm for the timestep. Transformers scale more predictably with compute. Stable Diffusion 3 uses MMDiT (text and image tokens in one joint attention), Flux a similar transformer, and video models extend patches across time.</p>
+<p>Text encoders matter as much as the denoiser: SD 1.x uses CLIP ViT-L/14 (77 tokens, 768-dimensional), SDXL two CLIP encoders, Imagen and SD3 a large T5 encoder, which is why they follow long prompts and render text better.</p>
+
+<h2 id="ldm">Deep mechanics 5: latent diffusion</h2>
+<p>Running a U-Net on 512×512×3 pixels for 50 steps is expensive. <strong>Latent diffusion</strong> (Rombach et al., 2022; the basis of Stable Diffusion) first trains a VAE that compresses an image 8× per side into a 64×64×4 latent, 48 times fewer values, with a decoder that restores fine texture. Diffusion runs entirely in latent space; the decoder runs once at the end.</p>
+<figure class="fig"><svg viewBox="0 0 760 140" role="img" aria-label="Text prompt to text encoder, noise to denoiser loop in latent space, then VAE decoder to image">
+<g font-size="13" fill="var(--ink)">
+<rect x="10" y="20" width="120" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="70" y="45" text-anchor="middle">"a red fox"</text>
+<rect x="150" y="20" width="120" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="210" y="45" text-anchor="middle">text encoder</text>
+<rect x="10" y="80" width="120" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="70" y="105" text-anchor="middle">noise 64×64×4</text>
+<rect x="300" y="50" width="200" height="50" rx="8" fill="var(--or-soft)" stroke="var(--or)"/><text x="400" y="72" text-anchor="middle">denoiser × 20-50 steps</text><text x="400" y="90" text-anchor="middle" fill="var(--mute)">(× 2 with guidance)</text>
+<rect x="530" y="55" width="100" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="580" y="80" text-anchor="middle">VAE decoder</text>
+<rect x="650" y="55" width="100" height="40" rx="6" fill="var(--paper)" stroke="var(--rule)"/><text x="700" y="80" text-anchor="middle">512×512 image</text>
+<path d="M270 40 L300 62 M130 100 L300 85 M500 75 L530 75 M630 75 L650 75" stroke="var(--ink)" fill="none"/>
+</g></svg><figcaption>Where the compute goes: almost all of it is the repeated denoiser calls.</figcaption></figure>
+<p>Cost model: one image = (steps) × (2 if using guidance) × (one denoiser forward pass) + one decode. At 30 steps with guidance that is 60 forward passes, which is why step count and guidance batching dominate serving cost, and why caching the text embedding and batching the conditional and unconditional passes together are standard.</p>
+
+<h2 id="cfg">Deep mechanics 6: classifier-free guidance</h2>
+<p>A conditional model alone tends to produce images that only loosely follow the prompt. <strong>Classifier-free guidance</strong> (Ho and Salimans, 2022) trains one model both with and without the condition (drop the prompt about 10 to 20% of the time), then at sampling time extrapolates away from the unconditional prediction:</p>
+<div class="math">ε̂ = ε̂(x_t, ∅) + w · (ε̂(x_t, c) − ε̂(x_t, ∅))</div>
+<p>w = 0 is unconditional, w = 1 is the plain conditional model, and larger w pushes harder toward what makes the prompt distinctive. Stable Diffusion's default is around 7 to 7.5. The trade-off is <strong>fidelity versus diversity</strong>: in the run below class purity goes from 52% at w = 0 to 100% at w = 1, but at w = 7 the samples cover only 2 of the 4 class-A clusters and drift off the modes. In real images, high w gives over-saturated colours, harsh contrast and repetitive compositions. Earlier, classifier guidance (Dhariwal and Nichol, 2021) used the gradient of a separate noisy-image classifier; CFG removed that extra model. Negative prompts are CFG with the "unconditional" branch replaced by an unwanted prompt.</p>
+
+<h2 id="ctl">Deep mechanics 7: control and customization</h2>
+<ul>
+<li><strong>img2img:</strong> noise an existing image to an intermediate t (the "strength", e.g. 0.6) and denoise from there; low strength keeps layout, high strength keeps little.</li>
+<li><strong>Inpainting:</strong> denoise only a masked region, re-imposing the known pixels (noised to the current t) at each step, or use a model trained with the mask as extra input channels.</li>
+<li><strong>ControlNet</strong> (Zhang et al., 2023): a trainable copy of the encoder takes an edge map, depth map or pose and adds its features through zero-initialized layers, so spatial control is added without damaging the base model.</li>
+<li><strong>Personalization:</strong> DreamBooth fine-tunes on 3 to 5 images of a subject; textual inversion learns a new token embedding; LoRA trains small low-rank updates (often a few MB) instead of the full weights, which is how most community fine-tunes are shared.</li>
+<li><strong>Editing:</strong> DDIM inversion maps a real image back to its starting noise; methods such as Prompt-to-Prompt then edit by changing the prompt while reusing attention maps.</li>
+</ul>
+
+<h2 id="fast">Deep mechanics 8: fast sampling and flow matching</h2>
+<p><strong>Flow matching / rectified flow</strong> (Lipman et al., 2022; Liu et al., 2022) trains the model to predict the velocity along a straight line from noise to data. Straighter paths need fewer solver steps. Stable Diffusion 3 and Flux are rectified-flow transformers.</p>
+<p><strong>Distillation</strong> trades training compute for inference speed: progressive distillation halves the steps repeatedly (Salimans and Ho, 2022); consistency models (Song et al., 2023) learn to map any point on a trajectory straight to its endpoint, giving 1 to 4 step generation (Latent Consistency Models apply this to SD); adversarial diffusion distillation (SDXL Turbo) adds a discriminator for sharp single-step images. Expect some loss of diversity and fine detail.</p>
+<div class="tbl"><table class="stack">
+<thead><tr><th>Method</th><th>Typical steps</th><th>Deterministic</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>DDPM ancestral</td><td>1000</td><td>No</td><td>Original; too slow for products</td></tr>
+<tr><td>DDIM</td><td>25-50</td><td>Yes (η = 0)</td><td>Same model, skips steps, enables inversion</td></tr>
+<tr><td>DPM-Solver++ / UniPC</td><td>15-25</td><td>Yes</td><td>Higher-order ODE solvers; common defaults</td></tr>
+<tr><td>Rectified flow + Euler</td><td>20-30</td><td>Yes</td><td>SD3, Flux</td></tr>
+<tr><td>LCM / consistency</td><td>2-8</td><td>Yes</td><td>Distilled; slight quality loss</td></tr>
+<tr><td>Adversarial distillation (Turbo)</td><td>1-4</td><td>Yes</td><td>Real-time; lower diversity</td></tr>
+</tbody></table></div>
+<p>Evaluation: FID (distance between Inception-feature statistics of real and generated images; lower is better; needs about 10k to 50k samples and is sensitive to resizing and the reference set), CLIP score for prompt alignment, and human-preference models and benchmarks (ImageReward, PickScore, GenEval). Milestones to quote with "about": DDPM reached FID 3.17 on CIFAR-10 (2020); guided diffusion beat BigGAN on ImageNet (2021); EDM reached 1.79 on CIFAR-10 (2022).</p>
+
+<h2 id="fail">Trade-offs, failure modes and public incidents</h2>
+<ul>
+<li><strong>Memorization.</strong> Carlini et al. (2023) extracted near-copies of training images from Stable Diffusion and Imagen, mostly images duplicated many times in the training set. Deduplication and output filtering reduce it.</li>
+<li><strong>Copyright and data provenance.</strong> Lawsuits over training on scraped images (for example Getty Images against Stability AI) made dataset licensing, opt-outs and provenance metadata (C2PA content credentials, watermarking such as SynthID) part of system design.</li>
+<li><strong>Text, hands and counting.</strong> Small, high-precision structures were classic failures of early models; larger text encoders (T5), more capacity and better data fixed much of it.</li>
+<li><strong>Brightness bias</strong> from non-zero terminal SNR (above), and <strong>exposure bias</strong>: the model is trained on true noisy inputs but sampled on its own imperfect ones, so errors compound over steps.</li>
+<li><strong>Guidance artefacts.</strong> High w gives saturation and low diversity; rescaling the guided prediction or guidance only in middle steps helps.</li>
+<li><strong>Cost and latency.</strong> Dozens of large forward passes per image. Levers: fewer steps (better solvers, distillation), fp16/bf16 or int8, batching CFG, caching text embeddings, compiling the model, smaller latents, and serving with per-request step budgets.</li>
+<li><strong>Safety.</strong> Prompt and output classifiers, concept erasure, and the fact that open weights cannot be recalled.</li>
+</ul>
+
+<h2 id="code">Runnable code</h2>
+<p>Pure Python, standard library only. Instead of training a network it uses the exact denoiser for a Gaussian-mixture dataset, the function a perfectly trained ε-prediction network would learn, so the samplers, step counts and guidance scale can be studied in isolation. It checks the closed-form forward process against step-by-step noising, compares linear and cosine schedules, runs DDPM and DDIM, and sweeps classifier-free guidance. Save as <span class="mono">diffusion.py</span> and run <span class="mono">python3 diffusion.py</span> (about two minutes).</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;diffusion.py - DDPM, DDIM and classifier-free guidance on a 2D toy dataset.
+
+Standard library only. Instead of training a network, it uses the *exact*
+denoiser for a Gaussian-mixture dataset. That is precisely the function a
+perfectly trained epsilon-prediction network would learn, so every sampler
+here behaves like the real thing with a flawless model, and you can see the
+effect of the sampler, the number of steps and the guidance scale in isolation.
+
+Run: python3 diffusion.py   (about 2 minutes; pure Python)
+&quot;&quot;&quot;
+import math
+import random
+
+random.seed(0)
+
+# ---------------------------------------------------------------- data
+# 8 tight Gaussian blobs on a ring of radius 4. Blobs 0-3 (right half) are
+# class &quot;A&quot;, blobs 4-7 (left half) are class &quot;B&quot;.
+K, R, S = 8, 4.0, 0.25
+ANG = [2 * math.pi * (k + 0.5) / K - math.pi / 2 for k in range(K)]
+MU = [(R * math.cos(a), R * math.sin(a)) for a in ANG]
+CLASS = [&quot;A&quot; if mx &gt; 0 else &quot;B&quot; for mx, _ in MU]
+
+
+def sample_data(n):
+    out = []
+    for _ in range(n):
+        k = random.randrange(K)
+        out.append((MU[k][0] + S * random.gauss(0, 1), MU[k][1] + S * random.gauss(0, 1)))
+    return out
+
+
+# ---------------------------------------------------------------- schedules
+T = 1000
+
+
+def linear_schedule(T=T, b0=1e-4, b1=0.02):
+    betas = [b0 + (b1 - b0) * t / (T - 1) for t in range(T)]
+    ab, p = [], 1.0
+    for b in betas:
+        p *= 1 - b
+        ab.append(p)
+    return betas, ab
+
+
+def cosine_alpha_bar(T=T, s=0.008):
+    f = lambda t: math.cos((t / T + s) / (1 + s) * math.pi / 2) ** 2
+    return [f(t + 1) / f(0) for t in range(T)]
+
+
+BETAS, AB = linear_schedule()
+
+
+# ---------------------------------------------------------------- exact denoiser
+def eps_hat(x, ab, comps):
+    &quot;&quot;&quot;Exact E[noise | x_t] when x_0 is drawn from the mixture restricted to `comps`.
+
+    Given component k, x_t ~ N(sqrt(ab)*mu_k, (ab*S^2 + 1 - ab) I), so the posterior
+    over components is a softmax, and E[x_0 | x_t, k] is a linear shrinkage.
+    &quot;&quot;&quot;
+    a = math.sqrt(ab)
+    var = ab * S * S + (1 - ab)
+    logs = []
+    for k in comps:
+        dx, dy = x[0] - a * MU[k][0], x[1] - a * MU[k][1]
+        logs.append(-(dx * dx + dy * dy) / (2 * var))
+    m = max(logs)
+    w = [math.exp(l - m) for l in logs]
+    z = sum(w)
+    g = a * S * S / var  # shrinkage gain toward the data
+    x0x = x0y = 0.0
+    for wk, k in zip(w, comps):
+        x0x += wk / z * (MU[k][0] + g * (x[0] - a * MU[k][0]))
+        x0y += wk / z * (MU[k][1] + g * (x[1] - a * MU[k][1]))
+    s1 = math.sqrt(1 - ab)
+    return ((x[0] - a * x0x) / s1, (x[1] - a * x0y) / s1)
+
+
+ALL = list(range(K))
+COND = {&quot;A&quot;: [k for k in ALL if CLASS[k] == &quot;A&quot;], &quot;B&quot;: [k for k in ALL if CLASS[k] == &quot;B&quot;]}
+
+
+def guided_eps(x, ab, label, w):
+    &quot;&quot;&quot;Classifier-free guidance: eps = eps_uncond + w * (eps_cond - eps_uncond).&quot;&quot;&quot;
+    eu = eps_hat(x, ab, ALL)
+    if label is None or w == 0:
+        return eu
+    ec = eps_hat(x, ab, COND[label])
+    return (eu[0] + w * (ec[0] - eu[0]), eu[1] + w * (ec[1] - eu[1]))
+
+
+# ---------------------------------------------------------------- samplers
+def ddpm(n, label=None, w=0.0):
+    xs = [(random.gauss(0, 1), random.gauss(0, 1)) for _ in range(n)]
+    for t in reversed(range(T)):
+        b, ab = BETAS[t], AB[t]
+        c = b / math.sqrt(1 - ab)
+        new = []
+        for x in xs:
+            e = guided_eps(x, ab, label, w)
+            mx = (x[0] - c * e[0]) / math.sqrt(1 - b)
+            my = (x[1] - c * e[1]) / math.sqrt(1 - b)
+            sd = math.sqrt(b) if t &gt; 0 else 0.0
+            new.append((mx + sd * random.gauss(0, 1), my + sd * random.gauss(0, 1)))
+        xs = new
+    return xs
+
+
+def ddim(n, steps, label=None, w=0.0):
+    ts = [round(i * (T - 1) / (steps - 1)) for i in range(steps)][::-1]
+    xs = [(random.gauss(0, 1), random.gauss(0, 1)) for _ in range(n)]
+    for i, t in enumerate(ts):
+        ab = AB[t]
+        ab_prev = AB[ts[i + 1]] if i + 1 &lt; len(ts) else 1.0
+        new = []
+        for x in xs:
+            e = guided_eps(x, ab, label, w)
+            x0 = ((x[0] - math.sqrt(1 - ab) * e[0]) / math.sqrt(ab),
+                  (x[1] - math.sqrt(1 - ab) * e[1]) / math.sqrt(ab))
+            new.append((math.sqrt(ab_prev) * x0[0] + math.sqrt(1 - ab_prev) * e[0],
+                        math.sqrt(ab_prev) * x0[1] + math.sqrt(1 - ab_prev) * e[1]))
+        xs = new
+    return xs
+
+
+# ---------------------------------------------------------------- metrics
+def nearest(p):
+    d = [math.hypot(p[0] - m[0], p[1] - m[1]) for m in MU]
+    k = min(range(K), key=d.__getitem__)
+    return k, d[k]
+
+
+def report(name, xs, label=None):
+    near = [nearest(p) for p in xs]
+    on = sum(1 for _, d in near if d &lt; 3 * S) / len(xs)
+    counts = [0] * K
+    for k, _ in near:
+        counts[k] += 1
+    covered = sum(1 for c in counts if c &gt;= 0.02 * len(xs))
+    mean_d = sum(d for _, d in near) / len(xs)
+    extra = &quot;&quot;
+    if label:
+        pure = sum(1 for k, _ in near if CLASS[k] == label) / len(xs)
+        extra = f&quot;  class-{label} purity {pure:6.1%}&quot;
+    print(f&quot;   {name:&lt;26} on-mode {on:6.1%}  modes covered {covered}/8  mean dist {mean_d:4.2f}{extra}&quot;)
+
+
+def main():
+    print(&quot;1. Forward process: closed form q(x_t | x_0) vs noising step by step&quot;)
+    x0 = sample_data(4000)
+    for t in (99, 499, 999):
+        iter_xs = []
+        for p in x0[:1000]:
+            x = list(p)
+            for s in range(t + 1):
+                b = BETAS[s]
+                x = [math.sqrt(1 - b) * x[0] + math.sqrt(b) * random.gauss(0, 1),
+                     math.sqrt(1 - b) * x[1] + math.sqrt(b) * random.gauss(0, 1)]
+            iter_xs.append(x)
+        a = math.sqrt(AB[t])
+        closed = [(a * p[0] + math.sqrt(1 - AB[t]) * random.gauss(0, 1)) for p in x0]
+        v_iter = sum(x[0] ** 2 for x in iter_xs) / len(iter_xs)
+        v_closed = sum(c * c for c in closed) / len(closed)
+        print(f&quot;   t={t + 1:4d}  alpha_bar={AB[t]:.5f}  SNR={AB[t] / (1 - AB[t]):9.4f}&quot;
+              f&quot;  E[x^2] closed {v_closed:5.2f} vs iterated {v_iter:5.2f}&quot;)
+
+    print(&quot;\n2. Schedules: how much signal is left (alpha_bar) at each fraction of T&quot;)
+    cos = cosine_alpha_bar()
+    for f in (0.1, 0.25, 0.5, 0.75, 0.9):
+        t = int(f * T) - 1
+        print(f&quot;   t/T={f:4.2f}  linear {AB[t]:.4f}   cosine {cos[t]:.4f}&quot;)
+
+    print(&quot;\n3. Samplers with a perfect denoiser (1000 samples each)&quot;)
+    report(&quot;data (reference)&quot;, sample_data(1000))
+    report(&quot;noise x_T (no denoising)&quot;, [(random.gauss(0, 1), random.gauss(0, 1)) for _ in range(1000)])
+    report(&quot;DDPM, 1000 steps&quot;, ddpm(1000))
+    for steps in (50, 10, 4, 2):
+        report(f&quot;DDIM, {steps} steps&quot;, ddim(1000, steps))
+
+    print(&quot;\n4. Classifier-free guidance, class A, DDIM 50 steps&quot;)
+    for w in (0.0, 1.0, 3.0, 7.0):
+        report(f&quot;guidance w={w:&lt;4}&quot;, ddim(1000, 50, &quot;A&quot;, w), &quot;A&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+<p>Output from a real run:</p>
+<pre><code>1. Forward process: closed form q(x_t | x_0) vs noising step by step
+   t= 100  alpha_bar=0.89702  SNR=   8.7104  E[x^2] closed  7.37 vs iterated  7.48
+   t= 500  alpha_bar=0.07859  SNR=   0.0853  E[x^2] closed  1.57 vs iterated  1.53
+   t=1000  alpha_bar=0.00004  SNR=   0.0000  E[x^2] closed  1.04 vs iterated  0.98
+
+2. Schedules: how much signal is left (alpha_bar) at each fraction of T
+   t/T=0.10  linear 0.8970   cosine 0.9721
+   t/T=0.25  linear 0.5241   cosine 0.8470
+   t/T=0.50  linear 0.0786   cosine 0.4938
+   t/T=0.75  linear 0.0034   cosine 0.1443
+   t/T=0.90  linear 0.0003   cosine 0.0241
+
+3. Samplers with a perfect denoiser (1000 samples each)
+   data (reference)           on-mode  99.0%  modes covered 8/8  mean dist 0.31
+   noise x_T (no denoising)   on-mode   0.1%  modes covered 8/8  mean dist 2.82
+   DDPM, 1000 steps           on-mode  98.7%  modes covered 8/8  mean dist 0.31
+   DDIM, 50 steps             on-mode  99.3%  modes covered 8/8  mean dist 0.30
+   DDIM, 10 steps             on-mode  94.5%  modes covered 8/8  mean dist 0.27
+   DDIM, 4 steps              on-mode  33.6%  modes covered 8/8  mean dist 1.04
+   DDIM, 2 steps              on-mode   0.0%  modes covered 8/8  mean dist 3.92
+
+4. Classifier-free guidance, class A, DDIM 50 steps
+   guidance w=0.0             on-mode  98.7%  modes covered 8/8  mean dist 0.30  class-A purity  51.9%
+   guidance w=1.0             on-mode  98.6%  modes covered 4/8  mean dist 0.30  class-A purity 100.0%
+   guidance w=3.0             on-mode  98.7%  modes covered 4/8  mean dist 0.32  class-A purity 100.0%
+   guidance w=7.0             on-mode  96.0%  modes covered 2/8  mean dist 0.47  class-A purity 100.0%
+</code></pre>
+<p>Read the numbers: the closed form matches iterated noising; by t = 1000 almost no signal is left (E[x²] ≈ 1, pure unit noise). DDPM with 1,000 steps and DDIM with 50 both reproduce the data. With 2 DDIM steps every sample collapses to the mean of the dataset, the blur of a one-step denoiser. Guidance makes samples follow the class perfectly from w = 1, and by w = 7 it has dropped half the class's modes.</p>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"The model removes all the noise in one go."</strong> The optimal one-step denoiser returns the average of plausible images, a blur. Iteration is what produces sharp samples.</li>
+<li><strong>"Training simulates the whole chain."</strong> No: the closed form noises x_0 to any t in one line, and each training example uses a single random t.</li>
+<li><strong>"DDIM needs a different model."</strong> It uses the same trained DDPM model; only the sampler changes.</li>
+<li><strong>"Higher guidance is always better."</strong> It trades diversity and realism for prompt adherence; past about 7 to 10 images usually degrade.</li>
+<li><strong>"Stable Diffusion works on pixels."</strong> It denoises a 64×64×4 VAE latent; the VAE decoder makes the pixels.</li>
+<li><strong>"Diffusion models are VAEs" or "are GANs."</strong> They share the variational bound with VAEs, but there is no learned encoder for the noise and no adversary.</li>
+<li><strong>"More sampler steps always help."</strong> Quality saturates (here at about 50 DDIM steps); after that you pay latency for nothing.</li>
+<li><strong>Confusing the score with the noise.</strong> They differ by the factor −1/√(1−ᾱ_t); getting the sign or scale wrong breaks samplers.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Train the real thing on 2D.</strong> Replace the exact denoiser with a small MLP (inputs x_t and a sinusoidal embedding of t) trained in PyTorch on the same 8-cluster data. Plot on-mode percentage against training steps and DDIM steps, and compare with the exact-denoiser numbers here.</li>
+<li><strong>Schedules and terminal SNR.</strong> Run the code with the cosine schedule and with a linear schedule that ends at ᾱ_T = 0.05. Measure what happens to coverage when sampling starts from N(0, I) anyway, and explain the connection to the "can't make dark images" problem.</li>
+<li><strong>Cost an image service.</strong> For a 1024×1024 latent model at 30 steps with guidance, estimate GPU-seconds per image from a measured single forward-pass time, then show the effect of batching CFG, bf16, and a 4-step distilled model on throughput and cost per 1,000 images.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Sohl-Dickstein et al., "Deep Unsupervised Learning using Nonequilibrium Thermodynamics" (2015): the original diffusion idea.</li>
+<li>Ho, Jain and Abbeel, "Denoising Diffusion Probabilistic Models" (2020).</li>
+<li>Song, Meng and Ermon, "Denoising Diffusion Implicit Models" (2020).</li>
+<li>Song et al., "Score-Based Generative Modeling through Stochastic Differential Equations" (2021).</li>
+<li>Nichol and Dhariwal, "Improved DDPM" (2021) and Dhariwal and Nichol, "Diffusion Models Beat GANs on Image Synthesis" (2021).</li>
+<li>Ho and Salimans, "Classifier-Free Diffusion Guidance" (2022).</li>
+<li>Rombach et al., "High-Resolution Image Synthesis with Latent Diffusion Models" (2022).</li>
+<li>Karras et al., "Elucidating the Design Space of Diffusion-Based Generative Models" (EDM, 2022).</li>
+<li>Peebles and Xie, "Scalable Diffusion Models with Transformers" (DiT, 2022); Esser et al., "Scaling Rectified Flow Transformers" (SD3, 2024).</li>
+<li>Lipman et al., "Flow Matching for Generative Modeling" (2022); Song et al., "Consistency Models" (2023).</li>
+<li>Zhang et al., "Adding Conditional Control to Text-to-Image Diffusion Models" (ControlNet, 2023).</li>
+<li>Lin et al., "Common Diffusion Noise Schedules and Sample Steps Are Flawed" (2024); Carlini et al., "Extracting Training Data from Diffusion Models" (2023).</li>
+<li>Lilian Weng, "What are Diffusion Models?" and the Hugging Face diffusers documentation for hands-on code.</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("src").textContent);$("cp").textContent="Copied";}catch(e){$("cp").textContent="Select and copy";}setTimeout(()=>{$("cp").textContent="Copy";},1500);});
+
+// Same model as diffusion.py: 8 Gaussians (sd 0.25) on a ring of radius 4; exact denoiser; linear schedule, T=1000.
+const K=8,R=4,S=0.25,T=1000,MU=[],CL=[];
+for(let k=0;k<K;k++){const a=2*Math.PI*(k+0.5)/K-Math.PI/2;MU.push([R*Math.cos(a),R*Math.sin(a)]);CL.push(R*Math.cos(a)>0?"A":"B");}
+const AB=[];{let p=1;for(let t=0;t<T;t++){p*=1-(1e-4+(0.02-1e-4)*t/(T-1));AB.push(p);}}
+function eps(x,y,ab,comps){const a=Math.sqrt(ab),v=ab*S*S+1-ab,g=a*S*S/v;let m=-1e300;const L=comps.map(k=>{const dx=x-a*MU[k][0],dy=y-a*MU[k][1],l=-(dx*dx+dy*dy)/(2*v);if(l>m)m=l;return l;});let z=0;const w=L.map(l=>{const e=Math.exp(l-m);z+=e;return e;});let ox=0,oy=0;comps.forEach((k,i)=>{ox+=w[i]/z*(MU[k][0]+g*(x-a*MU[k][0]));oy+=w[i]/z*(MU[k][1]+g*(y-a*MU[k][1]));});const s=Math.sqrt(1-ab);return[(x-a*ox)/s,(y-a*oy)/s];}
+const ALL=[0,1,2,3,4,5,6,7],CO={A:ALL.filter(k=>CL[k]==="A"),B:ALL.filter(k=>CL[k]==="B")};
+function rngf(seed){let s=seed;return()=>{s=s*16807%2147483647;return s/2147483647;};}
+const r=rngf(12345),gauss=()=>{const u=1-r(),v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
+const N=300,START=[];for(let i=0;i<N;i++)START.push([gauss(),gauss()]);
+let traj=[];
+function run(){const st=+$("steps").value,lab=$("cls").value,w=+$("gw").value/10;
+ const ts=[];for(let i=0;i<st;i++)ts.push(Math.round(i*(T-1)/(st-1)));ts.reverse();
+ let xs=START.map(p=>p.slice());traj=[xs];
+ ts.forEach((t,i)=>{const ab=AB[t],abp=i+1<ts.length?AB[ts[i+1]]:1;
+  xs=xs.map(([x,y])=>{let e=eps(x,y,ab,ALL);if(lab&&w>0){const c=eps(x,y,ab,CO[lab]);e=[e[0]+w*(c[0]-e[0]),e[1]+w*(c[1]-e[1])];}
+   const x0=(x-Math.sqrt(1-ab)*e[0])/Math.sqrt(ab),y0=(y-Math.sqrt(1-ab)*e[1])/Math.sqrt(ab);
+   return[Math.sqrt(abp)*x0+Math.sqrt(1-abp)*e[0],Math.sqrt(abp)*y0+Math.sqrt(1-abp)*e[1]];});traj.push(xs);});
+ const fin=traj[traj.length-1];let on=0,pure=0;const cnt=Array(K).fill(0);
+ fin.forEach(([x,y])=>{let bk=0,bd=1e9;MU.forEach(([mx,my],k)=>{const d=Math.hypot(x-mx,y-my);if(d<bd){bd=d;bk=k;}});if(bd<3*S)on++;cnt[bk]++;if(lab&&CL[bk]===lab)pure++;});
+ $("stV").textContent=st;$("gwV").textContent=w.toFixed(1);
+ $("sOn").textContent=Math.round(on/N*100)+"%";$("sCov").textContent=cnt.filter(c=>c>=0.02*N).length+"/8";
+ $("sPur").textContent=lab?Math.round(pure/N*100)+"%":"-";$("sNfe").textContent=st*(lab&&w>0?2:1);
+ $("sNote").textContent=st<=4?"Too few steps: each jump lands on the average of what the noise could have been, so samples pile up between clusters.":lab&&w>=5?"Strong guidance: every sample obeys the class, but some of its clusters are abandoned and points drift off the modes. Fidelity bought with diversity.":lab&&w===0?"w = 0 ignores the condition: the class choice does nothing.":"A well-tuned sampler: samples land on the clusters in the right proportions.";
+ draw();}
+const s=$("dsvg");
+function draw(){const W=s.clientWidth||600,H=s.clientHeight||360,sc=Math.min(W,H)/11.5,cx=W/2,cy=H/2,X=x=>cx+x*sc,Y=y=>cy-y*sc;
+ const f=+$("tt").value/100,i=Math.round(f*(traj.length-1)),xs=traj[i]||[];
+ $("ttV").textContent=i===traj.length-1?"end":i===0?"noise":i+" of "+(traj.length-1);
+ const lab=$("cls").value;let h='<circle cx="'+cx+'" cy="'+cy+'" r="'+(R*sc)+'" fill="none" stroke="var(--rule)" stroke-dasharray="4 4"/>';
+ MU.forEach(([mx,my],k)=>{h+='<circle cx="'+X(mx)+'" cy="'+Y(my)+'" r="'+(3*S*sc)+'" fill="'+(lab&&CL[k]===lab?"var(--or-soft)":"var(--code)")+'" stroke="var(--rule)"/>';});
+ h+='<text x="'+(X(3.2))+'" y="'+(Y(0)+5)+'" font-size="14" fill="var(--mute)">A</text><text x="'+(X(-3.5))+'" y="'+(Y(0)+5)+'" font-size="14" fill="var(--mute)">B</text>';
+ xs.forEach(([x,y])=>{h+='<circle cx="'+X(Math.max(-5.6,Math.min(5.6,x))).toFixed(1)+'" cy="'+Y(Math.max(-5.6,Math.min(5.6,y))).toFixed(1)+'" r="2.6" fill="var(--or)" fill-opacity=".8"/>';});
+ s.innerHTML=h;}
+["steps","cls","gw"].forEach(id=>$(id).addEventListener("input",run));$("tt").addEventListener("input",draw);
+const ro=new ResizeObserver(draw);ro.observe(s);run();
+
+const SC=[[0.1,0.8970,0.9721],[0.25,0.5241,0.8470],[0.5,0.0786,0.4938],[0.75,0.0034,0.1443],[0.9,0.0003,0.0241]];
+$("sched").innerHTML='<li><strong>t / T</strong><span style="font-size:13px;color:var(--mute)">ᾱ remaining: linear (orange) vs cosine (grey)</span><span class="v">lin · cos</span></li>'+SC.map(([f,l,c])=>'<li><span>'+f+'</span><span><div class="b" style="width:'+(l*100).toFixed(1)+'%"></div><div class="b" style="width:'+(c*100).toFixed(1)+'%;background:var(--mute);margin-top:3px"></div></span><span class="v">'+l.toFixed(2)+' · '+c.toFixed(2)+'</span></li>').join("");
+
+{const g=$("strip"),rs=rngf(7);let h="";const ts=[0,100,250,500,750,999];
+ ts.forEach((t,j)=>{const ab=AB[t],x0=20+j*124;h+='<text x="'+(x0+50)+'" y="158" font-size="13" text-anchor="middle" fill="var(--mute)">t = '+(t+1===1?0:t+1)+'</text>';
+  for(let a=0;a<12;a++)for(let b=0;b<12;b++){const cx=(a-5.5)/5.5,cy=(b-5.5)/5.5,img=Math.hypot(cx,cy)<0.7?1:-1;const u=1-rs(),v=rs(),n=Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);const val=Math.sqrt(ab)*img+Math.sqrt(1-ab)*n;const sh=Math.max(0,Math.min(1,(val+2)/4));h+='<rect x="'+(x0+a*8.4)+'" y="'+(30+b*8.4)+'" width="8.4" height="8.4" fill="var(--ink)" fill-opacity="'+sh.toFixed(2)+'"/>';}});
+ g.innerHTML=h;}
+
+const G=[
+["Junior","Explain a diffusion model in two sentences.","Training: take real data, add Gaussian noise of a random strength, and train a network to predict that noise. Generation: start from pure noise and repeatedly subtract the predicted noise in small steps until a clean sample remains."],
+["Junior","What is the forward process, and why don't we simulate it step by step during training?","A fixed Markov chain that adds a little Gaussian noise each step. Because Gaussian steps compose, x_t = √ᾱ_t x_0 + √(1−ᾱ_t) ε in closed form, so training samples a random t and noises the image in one line."],
+["Junior","What does classifier-free guidance do and what is the usual scale?","Combines conditional and unconditional predictions, ε̂_u + w(ε̂_c − ε̂_u), to push samples toward the prompt. Stable Diffusion uses around 7 to 7.5. It doubles the forward passes per step."],
+["Mid","Why does Stable Diffusion work in latent space?","A VAE compresses 512×512×3 into 64×64×4, 48× fewer values, keeping perceptual content and leaving fine texture to the decoder. The U-Net then runs dozens of steps on a much smaller tensor, cutting compute and memory by about an order of magnitude with little quality loss."],
+["Mid","DDPM vs DDIM?","Same training and model. DDPM samples by ancestral steps with fresh noise, needing all ~1000 steps. DDIM defines a non-Markovian reverse process with the same marginals, can skip steps (25 to 50), and with η = 0 is deterministic, which also allows inversion of real images to noise for editing."],
+["Mid","How is text conditioning injected?","A text encoder (CLIP or T5) turns the prompt into token embeddings. Inside the denoiser, cross-attention layers use image features as queries and text tokens as keys and values. The timestep goes in separately through a sinusoidal embedding and MLP that modulates normalization."],
+["Mid","What is the relationship between predicting noise and the score?","The optimal noise predictor equals −√(1−ᾱ_t) ∇_x log p_t(x). Noise prediction is denoising score matching, so a diffusion model is a score estimator at every noise level, and sampling is guided by that score."],
+["Mid","What are ε-, x_0- and v-prediction, and why choose v?","Three equivalent targets related linearly through x_t. ε-prediction is poor at high noise (predicting x_0 from ε amplifies error), x_0-prediction at low noise. v = √ᾱ ε − √(1−ᾱ) x_0 balances both, behaves well for zero-terminal-SNR schedules and is common for video and distillation."],
+["Senior","Why does a 1-step sampler produce blurry images, and how do Turbo and LCM models get away with it?","The MSE-optimal one-step denoiser outputs E[x_0 | x_T], the mean of all images consistent with the noise: a blur (the code shows 2-step DDIM collapsing to the dataset mean). Distilled models are trained to map noise directly to a single sharp sample on the trajectory (consistency training) or with an adversarial loss that rewards realism over the mean."],
+["Senior","Linear vs cosine schedule, and what is the terminal-SNR problem?","Linear β destroys signal quickly (ᾱ ≈ 0.08 at T/2), wasting steps on almost-pure noise; cosine keeps signal longer (≈ 0.49) for better use of capacity. If ᾱ_T is not zero, training never sees pure noise but sampling starts from it, causing a mean-brightness bias (SD 1.x could not make very dark images). Fix with zero-terminal-SNR schedules plus v-prediction."],
+["Senior","How do you cut the latency of a text-to-image service by 4x?","Fewer steps with a better solver (DPM-Solver++ at 20 instead of 50), or a distilled 4-step model; batch the conditional and unconditional passes; bf16 or int8; compile the model (TensorRT, torch.compile); cache text embeddings; use smaller latents or a lighter VAE decoder; and batch requests across users. Measure quality with FID/CLIP and a human-preference model at each step."],
+["Senior","How does ControlNet add conditioning without retraining the base model?","It clones the encoder half of the U-Net, trains the copy on the control signal (edges, depth, pose), and adds its outputs into the frozen model through zero-initialized convolutions, so training starts as an identity and cannot damage the base model."],
+["Senior","LoRA vs DreamBooth vs textual inversion?","Textual inversion learns only a new token embedding: tiny, weakest. DreamBooth fine-tunes the whole model on a few subject images with a prior-preservation loss: strongest, largest. LoRA learns low-rank updates to attention weights: small files, fast to train, composable; the usual choice."],
+["Staff","U-Net vs Diffusion Transformer: why the shift?","DiTs patchify latents into tokens and use a transformer with adaptive normalization. They scale more predictably with compute and data, reuse transformer tooling and parallelism, handle joint text-image attention (MMDiT) and extend naturally to video by adding time to the patches. U-Nets keep a strong inductive bias at small scale."],
+["Staff","What is flow matching / rectified flow and why did SD3 and Flux adopt it?","Train a velocity field along straight paths from noise to data (predict ε − x_0 on x_t = (1−t)x_0 + tε). Straighter trajectories need fewer ODE solver steps, the objective is simple and stable, and it pairs well with transformers. In practice it gives quality comparable to diffusion with fewer sampling steps."],
+["Staff","How would you evaluate a new image model before launch?","Automatic metrics: FID/KID against a fixed reference set at fixed resolution, CLIP score or VQA-based alignment (GenEval-style compositional tests), human-preference models. Then human side-by-side ratings on a curated prompt set covering text rendering, counting, people, safety-critical prompts; safety red-teaming; memorization checks (nearest-neighbour search against training data); and latency/cost at target step counts."],
+["Staff","What risks does a production diffusion system carry beyond quality?","Memorization of training images (copyright, privacy), unsafe or deceptive content, prompt-based misuse, bias in depictions, and provenance. Mitigations: dataset deduplication and licensing, prompt and output classifiers, concept erasure, watermarking and C2PA metadata, rate limits and abuse monitoring, and a policy for open-weight releases since they cannot be recalled."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["In x_t = √ᾱ_t x_0 + √(1−ᾱ_t) ε, as t → T, ᾱ_t approaches…",["1","0.5","0","T"],2,"Almost no signal is left at the end."],
+["The standard DDPM training target is…",["The clean image","The added noise ε","The class label","The next timestep"],1,"The simple loss is MSE on ε."],
+["DDIM differs from DDPM mainly in…",["Training objective","Network architecture","The sampler","The dataset"],2,"Same model, different (skippable, deterministic) sampler."],
+["Stable Diffusion's denoiser operates on…",["512×512×3 pixels","A 64×64×4 latent","CLIP embeddings only","Text tokens"],1,"A VAE latent, 8× smaller per side."],
+["Guidance scale w = 1 in ε̂_u + w(ε̂_c − ε̂_u) gives…",["Unconditional","Plain conditional","Twice the guidance","Random"],1,"The terms cancel to ε̂_c."],
+["Raising guidance scale too high mostly costs…",["Prompt adherence","Diversity and realism","Speed only","Memory only"],1,"Saturated, repetitive images."],
+["A 1-step MSE-optimal denoiser from pure noise returns…",["A sharp random sample","The mean of the data (a blur)","Pure noise","The training image"],1,"E[x_0 | x_T] is an average."],
+["Text reaches the U-Net through…",["Concatenation to pixels","Cross-attention","The VAE","Batch norm"],1,"Queries from image, keys/values from text tokens."],
+["Which method maps any trajectory point straight to its endpoint for 1-4 step sampling?",["DDPM","Consistency models","Classifier guidance","Textual inversion"],1,"Consistency models and LCMs."],
+["SD 1.x struggled with very dark images mainly because…",["VAE limits","Non-zero terminal SNR in the schedule","CLIP tokens","Too few steps"],1,"Training never saw pure noise at t = T."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let sc=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)sc++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=sc+" / "+Q.length;});
+}
+</script>
+</body>
+</html>

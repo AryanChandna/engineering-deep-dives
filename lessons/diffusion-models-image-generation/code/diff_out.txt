@@ -1,0 +1,26 @@
+1. Forward process: closed form q(x_t | x_0) vs noising step by step
+   t= 100  alpha_bar=0.89702  SNR=   8.7104  E[x^2] closed  7.37 vs iterated  7.48
+   t= 500  alpha_bar=0.07859  SNR=   0.0853  E[x^2] closed  1.57 vs iterated  1.53
+   t=1000  alpha_bar=0.00004  SNR=   0.0000  E[x^2] closed  1.04 vs iterated  0.98
+
+2. Schedules: how much signal is left (alpha_bar) at each fraction of T
+   t/T=0.10  linear 0.8970   cosine 0.9721
+   t/T=0.25  linear 0.5241   cosine 0.8470
+   t/T=0.50  linear 0.0786   cosine 0.4938
+   t/T=0.75  linear 0.0034   cosine 0.1443
+   t/T=0.90  linear 0.0003   cosine 0.0241
+
+3. Samplers with a perfect denoiser (1000 samples each)
+   data (reference)           on-mode  99.0%  modes covered 8/8  mean dist 0.31
+   noise x_T (no denoising)   on-mode   0.1%  modes covered 8/8  mean dist 2.82
+   DDPM, 1000 steps           on-mode  98.7%  modes covered 8/8  mean dist 0.31
+   DDIM, 50 steps             on-mode  99.3%  modes covered 8/8  mean dist 0.30
+   DDIM, 10 steps             on-mode  94.5%  modes covered 8/8  mean dist 0.27
+   DDIM, 4 steps              on-mode  33.6%  modes covered 8/8  mean dist 1.04
+   DDIM, 2 steps              on-mode   0.0%  modes covered 8/8  mean dist 3.92
+
+4. Classifier-free guidance, class A, DDIM 50 steps
+   guidance w=0.0             on-mode  98.7%  modes covered 8/8  mean dist 0.30  class-A purity  51.9%
+   guidance w=1.0             on-mode  98.6%  modes covered 4/8  mean dist 0.30  class-A purity 100.0%
+   guidance w=3.0             on-mode  98.7%  modes covered 4/8  mean dist 0.32  class-A purity 100.0%
+   guidance w=7.0             on-mode  96.0%  modes covered 2/8  mean dist 0.47  class-A purity 100.0%
