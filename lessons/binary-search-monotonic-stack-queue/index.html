@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Binary search and monotonic stacks</title>
+<meta name="claude:search" content="An in-depth interview-prep lesson on binary search on the answer, monotonic stacks and monotonic deques. It opens with a step-through visualiser that shows a stack or deque processing an array as bars, plus a feasibility strip for the Koko bananas problem, then templates, a problem map, runnable Python with real timings, interview questions with hidden answers and a scored quiz.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: watch the invariant hold, one push and pop at a time
+   PICTURE: a stepper that animates a monotonic stack or deque over bars
+   COLOUR and TYPE: aluminium ground, black ink, one orange for the current element; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.ctl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:10px;align-items:end}
+select{font:16px "Geist",sans-serif;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns button{min-height:44px;padding:0 14px}
+.sim{position:relative;height:300px}
+.sim svg{position:absolute;inset:0;width:100%;height:100%}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:10px}
+.sum div{border:1px solid var(--rule);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.sum span{display:block;font-size:13px;color:var(--mute)}
+.sum strong{font:600 1.1rem "Geist Mono",monospace;overflow-wrap:anywhere}
+.strip{display:flex;gap:3px;flex-wrap:wrap;margin:10px 0}
+.strip span{flex:1 1 18px;min-width:18px;height:34px;border-radius:4px;display:grid;place-items:center;font:12px "Geist Mono",monospace;background:var(--code);border:1px solid var(--rule)}
+.strip .t{background:var(--or);color:#fff;border-color:var(--or)}
+.strip .p{outline:2px solid var(--ink);outline-offset:1px}
+.rows{list-style:none;padding:0;margin:14px 0}
+.rows li{display:grid;grid-template-columns:10em minmax(0,1fr) 5em;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--rule);max-width:none;font-size:15px}
+.rows .b{height:12px;background:var(--or);border-radius:3px;min-width:2px}
+.rows .v{text-align:right;font-family:"Geist Mono",monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · DSA · 15 Dec 2026</div>
+<h1>Binary search on the answer, monotonic stacks and queues</h1>
+<p class="lede">Three patterns behind a large share of medium and hard interview problems. Binary search on the answer turns "find the minimum X" into "can I do it with X?". A monotonic stack finds every element's next greater or smaller neighbour in one pass. A monotonic deque gives the max or min of every sliding window in O(n). Step through the stack below: each index is pushed once and popped at most once, which is the whole proof that it runs in linear time.</p>
+</header>
+
+<section class="hero" aria-label="Monotonic stack and deque stepper">
+<div class="ctl2">
+<label for="mode">Pattern<select id="mode"><option value="ng">Next greater element (stack)</option><option value="wm">Sliding window max, k = 3 (deque)</option><option value="hr">Largest rectangle (stack)</option></select></label>
+<label for="ds">Input<select id="ds"><option value="0">Mixed</option><option value="1">Decreasing (worst for brute force)</option><option value="2">Increasing</option></select></label>
+<div class="btns"><button type="button" id="back">Back</button><button type="button" id="step">Step</button><button type="button" id="play">Run all</button></div>
+</div>
+<div class="sim"><svg id="msvg" role="img" aria-label="Bars for the array, highlighting the current index, the stack contents and resolved answers"></svg></div>
+<div class="sum">
+<div><span>Index</span><strong id="sI">-</strong></div>
+<div><span>Stack / deque (values)</span><strong id="sS">[]</strong></div>
+<div><span>Pushes · pops</span><strong id="sP">0 · 0</strong></div>
+<div><span>Answer so far</span><strong id="sA">-</strong></div>
+</div>
+<p id="sN" style="font-size:14px;color:var(--mute);margin:10px 0 0"></p>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#bsa">Binary search on the answer</a><a href="#tmpl">Templates</a><a href="#stack">Monotonic stack</a><a href="#deque">Monotonic deque</a><a href="#map">Problem map</a><a href="#fail">Pitfalls</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>These three patterns convert brute force O(n²) or O(n·k) solutions into O(n) or O(n log V), and they are the step interviewers wait for. Each has one invariant you can state in a sentence, and stating it out loud is most of the interview signal.</p>
+<ul>
+<li><strong>Binary search on the answer:</strong> if a predicate over candidate answers is monotone (false, false, …, true, true), binary search the boundary. The array you search is imaginary: it is the answer space.</li>
+<li><strong>Monotonic stack:</strong> keep indices whose values are sorted. A new element pops everything it "beats"; at the moment of popping, the popped element has found its next greater (or smaller) element.</li>
+<li><strong>Monotonic deque:</strong> the same idea with a window. Pop from the back what the new element beats, pop from the front what has left the window; the front is always the window's answer.</li>
+</ul>
+<p>Outside interviews the same ideas run real systems: <span class="mono">git bisect</span> is binary search over commits for the first bad one; capacity planning is "smallest fleet that meets the SLA"; stock-span and rolling-max indicators in trading are monotonic stacks and deques; Python's <span class="mono">bisect</span> module and C++'s <span class="mono">lower_bound</span> are the boundary search itself.</p>
+
+<h2 id="bsa">Deep mechanics 1: binary search on the answer</h2>
+<p>Recognise it when the problem asks for a minimum maximum ("minimise the largest sum"), a maximum minimum ("maximise the smallest distance"), or the smallest speed, capacity or time that works, and checking one candidate is easy. Three steps:</p>
+<ol>
+<li><strong>Answer space:</strong> a lowest possible value and a highest. For ship capacity: lo = max(weights) (one package must fit), hi = sum(weights) (one day).</li>
+<li><strong>Feasibility predicate</strong> <span class="mono">ok(x)</span>, usually a greedy O(n) pass: "with capacity x, how many days do I need?".</li>
+<li><strong>Monotonicity proof:</strong> if x works, every larger x also works. Say this sentence in the interview.</li>
+</ol>
+<p>Cost: O(n · log(hi − lo)). For answers up to 10⁹ that is about 30 checks, so a 10⁵-element Koko problem costs 3 million operations instead of 10¹⁴. The run below confirms it: 30 feasibility checks, 120 ms in Python.</p>
+<p>Try it: Koko eats bananas, piles [3, 6, 7, 11]. Choose the hour limit; the strip shows ok(k) for every speed and the probes binary search makes.</p>
+<label for="kh">Hours available h: <span id="khV">8</span><input type="range" id="kh" min="4" max="20" value="8"></label>
+<div class="strip" id="kstrip" aria-label="Feasibility of each speed"></div>
+<p id="kres" class="mono" style="font-size:15px"></p>
+
+<h2 id="tmpl">Deep mechanics 2: one template, no off-by-one errors</h2>
+<p>Most binary search bugs come from mixing conventions. Pick one and always use it: <strong>find the first index where a monotone predicate becomes true</strong>. Every variant (lower bound, upper bound, first bad version, minimum feasible answer) reduces to it.</p>
+<pre><code>def first_true(lo, hi, ok):      # smallest x in [lo, hi] with ok(x); hi + 1 if none
+    while lo &lt;= hi:
+        mid = (lo + hi) // 2      # in C/Java: lo + (hi - lo) / 2 to avoid overflow
+        if ok(mid): hi = mid - 1  # mid might be the answer; look left
+        else:       lo = mid + 1  # mid is too small
+    return lo</code></pre>
+<p>Invariant: everything left of <span class="mono">lo</span> is false, everything right of <span class="mono">hi</span> is true. The loop ends with lo = hi + 1, the boundary. For "last x where ok is true" search for the first where it is false and subtract one. For a maximised answer ("largest minimum distance"), flip the predicate. For real numbers, loop a fixed number of times (60 to 100 iterations of halving reach double precision) instead of comparing with an epsilon.</p>
+<p>The overflow note is real history: Java's <span class="mono">Arrays.binarySearch</span> computed <span class="mono">(low + high) / 2</span> for nine years until Joshua Bloch's 2006 post showed it overflows past 2³⁰ elements. Python ints do not overflow, but say it in a Java or C++ interview.</p>
+
+<h2 id="stack">Deep mechanics 3: the monotonic stack</h2>
+<figure class="fig"><svg viewBox="0 0 760 200" role="img" aria-label="Array 2 1 5 6 2 3 with a decreasing stack, and 5 popping 1 and 2">
+<g font-size="14" fill="var(--ink)">
+<text x="20" y="24" fill="var(--mute)">Next greater: stack keeps indices with decreasing values. 5 arrives.</text>
+<g id="fbars"></g>
+<rect x="520" y="60" width="200" height="120" rx="8" fill="var(--paper)" stroke="var(--rule)"/>
+<text x="620" y="84" text-anchor="middle" fill="var(--mute)">stack (top at right)</text>
+<rect x="540" y="104" width="44" height="40" rx="6" fill="var(--code)" stroke="var(--rule)"/><text x="562" y="129" text-anchor="middle">2</text>
+<rect x="592" y="104" width="44" height="40" rx="6" fill="var(--code)" stroke="var(--rule)"/><text x="614" y="129" text-anchor="middle">1</text>
+<text x="620" y="168" text-anchor="middle" fill="var(--or)">5 pops 1, then 2: both answers = 5</text>
+</g></svg><figcaption>When an element is popped, the element doing the popping is its next greater. Everything still on the stack has no greater element yet.</figcaption></figure>
+<p>Four variants, one loop. Choose the comparison by what you want to find:</p>
+<div class="tbl"><table class="stack">
+<thead><tr><th>Want for each i</th><th>Stack order</th><th>Pop while</th><th>Example problems</th></tr></thead>
+<tbody>
+<tr><td>Next greater to the right</td><td>Decreasing</td><td>a[top] &lt; a[i]</td><td>Daily Temperatures, Next Greater Element I/II</td></tr>
+<tr><td>Next smaller to the right</td><td>Increasing</td><td>a[top] &gt; a[i]</td><td>Largest Rectangle, Remove K Digits</td></tr>
+<tr><td>Previous greater</td><td>Decreasing</td><td>a[top] ≤ a[i], then top is the answer</td><td>Online Stock Span</td></tr>
+<tr><td>Both sides (span of each element)</td><td>Either</td><td>Strict on one side, non-strict on the other</td><td>Sum of Subarray Minimums, Maximal Rectangle</td></tr>
+</tbody></table></div>
+<p><strong>Why O(n):</strong> each index is pushed exactly once and popped at most once, so total pops ≤ n even though one step may pop many. The run below counts it: 1,000,000 pushes and 999,984 pops. That amortised argument is the answer to "but there is a while loop inside a for loop".</p>
+<p><strong>Largest rectangle in a histogram</strong>, the canonical hard one: keep an increasing stack. When bar i is shorter than the top, the top bar's rectangle can extend no further right; its left edge is the element below it in the stack. A sentinel 0 at the end flushes everything. Maximal Rectangle in a binary matrix is this run once per row on column heights: O(rows × cols).</p>
+<p><strong>Duplicates:</strong> for "sum of subarray minimums" count each subarray exactly once by using strict comparison on one side and non-strict on the other. Using strict on both sides double-counts equal minimums.</p>
+
+<h2 id="deque">Deep mechanics 4: the monotonic deque</h2>
+<p>Sliding window maximum with window k: keep a deque of indices with decreasing values. For each i, pop from the back while the back value ≤ a[i] (it can never be a maximum again, since a[i] is larger and lives longer), push i, pop from the front if it has left the window, and read the front. O(n) total and O(k) memory, against O(n·k) brute force or O(n log k) with a heap.</p>
+<p>The same structure powers harder problems: <strong>Shortest Subarray with Sum at Least K</strong> (with negatives, sliding window fails; use prefix sums and an increasing deque of prefix indices), <strong>Constrained Subsequence Sum</strong> and <strong>Jump Game VI</strong> (DP where dp[i] needs the max of the last k dp values: the deque turns O(n·k) DP into O(n)), and <strong>Longest Subarray with |max − min| ≤ limit</strong> (two deques, one for max and one for min).</p>
+
+<h2 id="map">Problem map</h2>
+<p>Real run times from the code below (Python, milliseconds). The gap grows with n: the histogram brute force goes from 21 ms at n = 1,000 to 370 ms at n = 4,000 (16× for 4× data, as O(n²) predicts), while the stack version stays under half a millisecond.</p>
+<ul class="rows" id="times"></ul>
+<div class="tbl"><table class="stack">
+<thead><tr><th>Signal in the problem</th><th>Pattern</th><th>Classic problems</th></tr></thead>
+<tbody>
+<tr><td>"Minimum capacity / speed / time such that…"</td><td>Binary search on answer</td><td>Koko Eating Bananas, Ship Packages in D Days, Minimum Days for Bouquets</td></tr>
+<tr><td>"Minimise the maximum" / "maximise the minimum"</td><td>Binary search on answer</td><td>Split Array Largest Sum, Magnetic Force Between Balls, Aggressive Cows</td></tr>
+<tr><td>k-th smallest in a structure you can count</td><td>Binary search on value + counting</td><td>K-th Smallest in Sorted Matrix, K-th Smallest Pair Distance, Median of Two Sorted Arrays</td></tr>
+<tr><td>Sorted but rotated, or a peak</td><td>Binary search on a property</td><td>Search in Rotated Sorted Array, Find Peak Element, Minimum in Rotated Array</td></tr>
+<tr><td>Next / previous greater or smaller</td><td>Monotonic stack</td><td>Daily Temperatures, Next Greater Element II (circular: loop 2n), Stock Span</td></tr>
+<tr><td>Area or span bounded by the smallest bar</td><td>Monotonic stack</td><td>Largest Rectangle, Maximal Rectangle, Trapping Rain Water</td></tr>
+<tr><td>Smallest number after removing digits / lexicographic</td><td>Greedy + monotonic stack</td><td>Remove K Digits, Remove Duplicate Letters</td></tr>
+<tr><td>Max or min over a sliding window</td><td>Monotonic deque</td><td>Sliding Window Maximum, Longest Subarray with Limit</td></tr>
+<tr><td>DP over the last k states</td><td>Deque-optimised DP</td><td>Jump Game VI, Constrained Subsequence Sum</td></tr>
+<tr><td>Subarray sum ≥ K with negatives</td><td>Prefix sums + monotonic deque</td><td>Shortest Subarray with Sum at Least K</td></tr>
+</tbody></table></div>
+
+<h2 id="fail">Trade-offs and failure modes</h2>
+<ul>
+<li><strong>Non-monotone predicate.</strong> Binary search silently returns garbage if ok(x) is not monotone. "Smallest x with exactly k of something" is often not monotone; "at least k" usually is.</li>
+<li><strong>Wrong bounds.</strong> lo too high skips the answer; hi too low returns hi + 1. For ship capacity, lo = 0 would make the greedy loop wrong (a package larger than capacity), which is why lo = max(weights).</li>
+<li><strong>Infinite loops</strong> come from <span class="mono">lo = mid</span> with <span class="mono">mid = (lo + hi) // 2</span> when hi = lo + 1. The first_true template always moves past mid, so it cannot loop.</li>
+<li><strong>Overflow</strong> in the feasibility check, not only in mid: summing 10⁵ values of 10⁹ overflows 32-bit ints.</li>
+<li><strong>Storing values instead of indices</strong> in a stack or deque: you lose distances (Daily Temperatures needs i − j) and cannot expire window entries.</li>
+<li><strong>Strict vs non-strict</strong> comparisons with duplicates: wrong answers only on inputs with equal values, which random tests may miss.</li>
+<li><strong>Brute force can look fine on random data.</strong> In the run, brute-force next-greater on random input is only 4× slower at n = 4,000, because a greater element is usually close. On decreasing input it is 670× slower. Always test the adversarial case.</li>
+</ul>
+
+<h2 id="code">Runnable code</h2>
+<p>Pure Python, standard library only. It checks each fast algorithm against brute force on 2,000 random inputs, solves Koko and ship capacity, times the fast and slow versions, and counts pushes and pops to show the amortised bound. Save as <span class="mono">bs_mono.py</span> and run <span class="mono">python3 bs_mono.py</span> (about 2 seconds).</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;Binary search on the answer, monotonic stack and monotonic deque.
+
+Each technique is checked against a brute-force version on random inputs,
+then timed against it so you can see the complexity difference.
+Pure standard library. Run: python3 bs_mono.py  (about 2 seconds)
+&quot;&quot;&quot;
+import random
+import time
+from collections import deque
+
+
+# ---------- 1. Binary search on the answer ----------
+
+def first_true(lo, hi, ok):
+    &quot;&quot;&quot;Smallest x in [lo, hi] with ok(x) True. ok must be monotone:
+    False ... False True ... True. Returns hi + 1 if none.&quot;&quot;&quot;
+    while lo &lt;= hi:
+        mid = (lo + hi) // 2
+        if ok(mid):
+            hi = mid - 1
+        else:
+            lo = mid + 1
+    return lo
+
+
+def min_eating_speed(piles, h):
+    &quot;&quot;&quot;Koko: smallest integer speed k so all piles are eaten in &lt;= h hours.&quot;&quot;&quot;
+    hours = lambda k: sum((p + k - 1) // k for p in piles)
+    return first_true(1, max(piles), lambda k: hours(k) &lt;= h)
+
+
+def ship_within_days(weights, days):
+    &quot;&quot;&quot;Smallest ship capacity that ships the weights, in order, in &lt;= days.&quot;&quot;&quot;
+    def ok(cap):
+        need, load = 1, 0
+        for w in weights:
+            if load + w &gt; cap:
+                need, load = need + 1, 0
+            load += w
+        return need &lt;= days
+    return first_true(max(weights), sum(weights), ok)
+
+
+def brute_ship(weights, days):
+    cap = max(weights)
+    while True:
+        need, load = 1, 0
+        for w in weights:
+            if load + w &gt; cap:
+                need, load = need + 1, 0
+            load += w
+        if need &lt;= days:
+            return cap
+        cap += 1
+
+
+def sqrt_real(x, eps=1e-12):
+    &quot;&quot;&quot;Binary search on a real-valued answer: fixed iteration count.&quot;&quot;&quot;
+    lo, hi = 0.0, max(1.0, x)
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        if mid * mid &gt;= x:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+# ---------- 2. Monotonic stack ----------
+
+def next_greater(a):
+    &quot;&quot;&quot;For each i, index of the next element strictly greater, else -1.&quot;&quot;&quot;
+    res, st = [-1] * len(a), []          # st holds indices, values decreasing
+    for i, x in enumerate(a):
+        while st and a[st[-1]] &lt; x:
+            res[st.pop()] = i
+        st.append(i)
+    return res
+
+
+def brute_next_greater(a):
+    res = []
+    for i in range(len(a)):
+        j = next((j for j in range(i + 1, len(a)) if a[j] &gt; a[i]), -1)
+        res.append(j)
+    return res
+
+
+def largest_rectangle(h):
+    &quot;&quot;&quot;Largest rectangle in a histogram, O(n) with an increasing stack.&quot;&quot;&quot;
+    best, st = 0, []
+    for i, x in enumerate(h + [0]):      # sentinel 0 flushes the stack
+        start = i
+        while st and st[-1][1] &gt;= x:
+            j, height = st.pop()
+            best = max(best, height * (i - j))
+            start = j
+        st.append((start, x))
+    return best
+
+
+def brute_rectangle(h):
+    best = 0
+    for i in range(len(h)):
+        m = h[i]
+        for j in range(i, len(h)):
+            m = min(m, h[j])
+            best = max(best, m * (j - i + 1))
+    return best
+
+
+# ---------- 3. Monotonic deque ----------
+
+def window_max(a, k):
+    &quot;&quot;&quot;Max of every length-k window, O(n): deque of indices, values decreasing.&quot;&quot;&quot;
+    dq, out = deque(), []
+    for i, x in enumerate(a):
+        while dq and a[dq[-1]] &lt;= x:
+            dq.pop()
+        dq.append(i)
+        if dq[0] &lt;= i - k:
+            dq.popleft()
+        if i &gt;= k - 1:
+            out.append(a[dq[0]])
+    return out
+
+
+def brute_window_max(a, k):
+    return [max(a[i:i + k]) for i in range(len(a) - k + 1)]
+
+
+def timed(f, *args):
+    t = time.perf_counter()
+    f(*args)
+    return (time.perf_counter() - t) * 1000
+
+
+def main():
+    rng = random.Random(42)
+
+    print(&quot;1. Correctness: fast vs brute force on 2,000 random inputs each&quot;)
+    checks = {&quot;ship capacity&quot;: 0, &quot;next greater&quot;: 0, &quot;largest rectangle&quot;: 0, &quot;window max&quot;: 0}
+    for _ in range(2000):
+        n = rng.randint(1, 30)
+        a = [rng.randint(1, 50) for _ in range(n)]
+        d = rng.randint(1, n)
+        k = rng.randint(1, n)
+        checks[&quot;ship capacity&quot;] += ship_within_days(a, d) == brute_ship(a, d)
+        checks[&quot;next greater&quot;] += next_greater(a) == brute_next_greater(a)
+        checks[&quot;largest rectangle&quot;] += largest_rectangle(a) == brute_rectangle(a)
+        checks[&quot;window max&quot;] += window_max(a, k) == brute_window_max(a, k)
+    for name, c in checks.items():
+        print(f&quot;   {name:&lt;18} {c}/2000 match&quot;)
+
+    print(&quot;\n2. Binary search on the answer&quot;)
+    piles = [3, 6, 7, 11]
+    print(f&quot;   Koko piles={piles} h=8 -&gt; speed {min_eating_speed(piles, 8)}&quot;)
+    w = list(range(1, 11))
+    print(f&quot;   ship weights 1..10 in 5 days -&gt; capacity {ship_within_days(w, 5)}&quot;)
+    big = [rng.randint(1, 10**9) for _ in range(10**5)]
+    probes = [0]
+    def counting(k):
+        probes[0] += 1
+        return sum((p + k - 1) // k for p in big) &lt;= 2 * 10**5
+    t = time.perf_counter()
+    k = first_true(1, max(big), counting)
+    ms = (time.perf_counter() - t) * 1000
+    print(f&quot;   Koko n=100,000, answers up to 1e9: speed {k}, {probes[0]} feasibility checks, {ms:.0f} ms&quot;)
+    print(f&quot;   sqrt(2) by bisection, 100 iterations: {sqrt_real(2):.12f}&quot;)
+
+    print(&quot;\n3. Time, fast vs brute force (ms)&quot;)
+    for n in (1000, 4000):
+        a = [rng.randint(1, 10**6) for _ in range(n)]
+        print(f&quot;   n={n:&lt;5} next greater   O(n) {timed(next_greater, a):7.2f}   O(n^2) {timed(brute_next_greater, a):8.1f}&quot;)
+        print(f&quot;   n={n:&lt;5} histogram      O(n) {timed(largest_rectangle, a):7.2f}   O(n^2) {timed(brute_rectangle, a):8.1f}&quot;)
+        dec = sorted(a, reverse=True)
+        print(f&quot;   n={n:&lt;5} next greater, decreasing input (brute worst case) O(n) {timed(next_greater, dec):5.2f}   O(n^2) {timed(brute_next_greater, dec):8.1f}&quot;)
+        print(f&quot;   n={n:&lt;5} window max k=n/4 O(n) {timed(window_max, a, n // 4):5.2f}   O(nk) {timed(brute_window_max, a, n // 4):8.1f}&quot;)
+
+    print(&quot;\n4. Amortised work: every index is pushed once and popped at most once&quot;)
+    a = [rng.randint(1, 10**6) for _ in range(10**6)]
+    pops, st = 0, []
+    for i, x in enumerate(a):
+        while st and a[st[-1]] &lt; x:
+            st.pop()
+            pops += 1
+        st.append(i)
+    print(f&quot;   n=1,000,000: pushes 1,000,000, pops {pops:,}, left on stack {len(st)}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+<p>Output from a real run:</p>
+<pre><code>1. Correctness: fast vs brute force on 2,000 random inputs each
+   ship capacity      2000/2000 match
+   next greater       2000/2000 match
+   largest rectangle  2000/2000 match
+   window max         2000/2000 match
+
+2. Binary search on the answer
+   Koko piles=[3, 6, 7, 11] h=8 -&gt; speed 4
+   ship weights 1..10 in 5 days -&gt; capacity 15
+   Koko n=100,000, answers up to 1e9: speed 334110770, 30 feasibility checks, 119 ms
+   sqrt(2) by bisection, 100 iterations: 1.414213562373
+
+3. Time, fast vs brute force (ms)
+   n=1000  next greater   O(n)    0.07   O(n^2)      0.3
+   n=1000  histogram      O(n)    0.11   O(n^2)     20.5
+   n=1000  next greater, decreasing input (brute worst case) O(n)  0.04   O(n^2)      5.9
+   n=1000  window max k=n/4 O(n)  0.11   O(nk)      1.3
+   n=4000  next greater   O(n)    0.31   O(n^2)      1.1
+   n=4000  histogram      O(n)    0.44   O(n^2)    370.0
+   n=4000  next greater, decreasing input (brute worst case) O(n)  0.18   O(n^2)    121.4
+   n=4000  window max k=n/4 O(n)  0.53   O(nk)     19.7
+
+4. Amortised work: every index is pushed once and popped at most once
+   n=1,000,000: pushes 1,000,000, pops 999,984, left on stack 16
+</code></pre>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Binary search needs a sorted array."</strong> It needs a monotone predicate. The answer space is sorted by construction.</li>
+<li><strong>"The stack solution is O(n²) because of the nested loop."</strong> Amortised: n pushes, at most n pops in total.</li>
+<li><strong>Using a heap for sliding window max and calling it optimal.</strong> O(n log k) works but the deque is O(n).</li>
+<li><strong>Sliding window for subarray sum ≥ K with negative numbers.</strong> Shrinking the window is no longer safe; use prefix sums with a monotonic deque.</li>
+<li><strong>Returning mid from inside the loop</strong> for a "minimum feasible" problem. Feasible is not minimum; keep searching left.</li>
+<li><strong>Using lo = 0 or 1 when the true lower bound is larger</strong>, so the feasibility check is called with impossible inputs and breaks.</li>
+<li><strong>Epsilon loops on doubles</strong> (<span class="mono">while hi - lo &gt; 1e-9</span>) can loop forever when values are large; iterate a fixed count.</li>
+<li><strong>Circular next greater</strong> solved by concatenating the array: correct, but say you only push indices in the first pass.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Split Array Largest Sum three ways.</strong> Solve with binary search on the answer, with DP (O(n²·k)), and compare run time on n = 1,000, k = 50. Then prove the predicate is monotone in two sentences.</li>
+<li><strong>Sum of Subarray Minimums.</strong> Use previous-less and next-less-or-equal stacks; verify against brute force on random arrays with many duplicates, then switch to strict on both sides and find the smallest failing input.</li>
+<li><strong>Shortest Subarray with Sum at Least K.</strong> Implement with prefix sums and a deque, test against O(n²) brute force on arrays with negatives, and explain why the two-pointer window fails on [2, −1, 2], K = 3.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Jon Bentley, <em>Programming Pearls</em>, column 4: writing correct binary search, and how few programmers do.</li>
+<li>Joshua Bloch, "Extra, Extra - Read All About It: Nearly All Binary Searches and Mergesorts are Broken" (Google Research blog, 2006).</li>
+<li>Python docs: the <span class="mono">bisect</span> module; C++ reference: <span class="mono">std::lower_bound</span>, <span class="mono">std::partition_point</span>.</li>
+<li>Competitive Programmer's Handbook (Antti Laaksonen), chapters on binary search and amortised analysis (nearest smaller elements, sliding window minimum).</li>
+<li>CLRS, chapter 16/17 "Amortized Analysis": the aggregate method behind the push/pop argument.</li>
+<li>LeetCode problem lists: 875, 1011, 410, 1552, 378 (binary search on answer); 739, 503, 84, 85, 42, 402, 907 (stack); 239, 1438, 862, 1696 (deque).</li>
+<li>cp-algorithms.com: "Binary search" and "Minimum stack / Minimum queue".</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("src").textContent);$("cp").textContent="Copied";}catch(e){$("cp").textContent="Select and copy";}setTimeout(()=>{$("cp").textContent="Copy";},1500);});
+
+const DS=[[2,1,5,6,2,3,1,4,7,3],[9,8,7,6,5,4,3,2,1,0.5],[1,2,3,4,5,6,7,8,9,10]];
+let frames=[],fi=0,timer=null;
+function build(){
+ const a=DS[+$("ds").value],m=$("mode").value,F=[];let st=[],push=0,pop=0;
+ if(m==="ng"){const res=a.map(()=>null);F.push({i:-1,st:[],res:res.slice(),push,pop,n:"Start: empty stack. Each new value pops every smaller value; those popped values have found their next greater."});
+  a.forEach((x,i)=>{const popped=[];while(st.length&&a[st[st.length-1]]<x){const j=st.pop();res[j]=x;pop++;popped.push(a[j]);}st.push(i);push++;
+   F.push({i,st:st.slice(),res:res.slice(),push,pop,n:popped.length?"a["+i+"] = "+x+" pops "+popped.join(", ")+": their next greater is "+x+".":"a["+i+"] = "+x+" pops nothing; pushed. Stack stays decreasing."});});
+  const res2=res.map(v=>v===null?-1:v);F.push({i:a.length,st:st.slice(),res:res2,push,pop,n:"Done. Values left on the stack have no greater element (-1). Pops ≤ pushes = n."});}
+ else if(m==="wm"){const k=3,out=[];F.push({i:-1,st:[],res:[],push,pop,n:"Deque of indices with decreasing values. Front = current window max."});
+  a.forEach((x,i)=>{let msg="";const pb=[];while(st.length&&a[st[st.length-1]]<=x){pb.push(a[st.pop()]);pop++;}st.push(i);push++;if(pb.length)msg+="Pop back "+pb.join(", ")+" (smaller and older). ";
+   if(st[0]<=i-k){msg+="Front index "+st[0]+" left the window; pop front. ";st.shift();pop++;}
+   if(i>=k-1){out.push(a[st[0]]);msg+="Window ["+(i-k+1)+".."+i+"] max = "+a[st[0]]+".";}else msg+="Window not full yet.";
+   F.push({i,st:st.slice(),res:out.slice(),push,pop,n:"a["+i+"] = "+x+". "+msg,win:[Math.max(0,i-k+1),i]});});}
+ else{let best=0,bl=null;const h=a.concat([0]);F.push({i:-1,st:[],res:[],push,pop,best,n:"Increasing stack of (start, height). A shorter bar closes every taller rectangle on the stack."});
+  h.forEach((x,i)=>{let start=i;const cl=[];while(st.length&&st[st.length-1][1]>=x){const [j,ht]=st.pop();pop++;const ar=ht*(i-j);cl.push(ht+"×"+(i-j)+"="+ar);if(ar>best){best=ar;bl=[j,i-1,ht];}start=j;}st.push([start,x]);push++;
+   F.push({i:Math.min(i,a.length-1),st:st.map(s=>s[1]),res:[best],push,pop,best,bl,n:(i===a.length?"Sentinel 0 flushes the stack. ":"Bar "+i+" height "+x+". ")+(cl.length?"Closed "+cl.join(", ")+". ":"Nothing closed. ")+"Best = "+best+"."});});}
+ frames=F;fi=0;show();}
+const s=$("msvg");
+function show(){
+ const f=frames[fi],a=DS[+$("ds").value],m=$("mode").value;if(!f)return;
+ const W=s.clientWidth||600,H=s.clientHeight||300,n=a.length,bw=W/n,mx=Math.max(...a),Y=v=>H-40-(v/mx)*(H-80);
+ const onSt=new Set(m==="hr"?[]:f.st);let h="";
+ if(f.win)h+='<rect x="'+(f.win[0]*bw)+'" y="8" width="'+((f.win[1]-f.win[0]+1)*bw)+'" height="'+(H-36)+'" fill="var(--or-soft)"/>';
+ if(f.bl)h+='<rect x="'+(f.bl[0]*bw+2)+'" y="'+Y(f.bl[2])+'" width="'+((f.bl[1]-f.bl[0]+1)*bw-4)+'" height="'+(H-40-Y(f.bl[2]))+'" fill="none" stroke="var(--or)" stroke-width="3" stroke-dasharray="6 4"/>';
+ a.forEach((v,i)=>{const cur=i===f.i,on=onSt.has(i);h+='<rect x="'+(i*bw+bw*0.15)+'" y="'+Y(v)+'" width="'+(bw*0.7)+'" height="'+(H-40-Y(v))+'" rx="3" fill="'+(cur?"var(--or)":on?"var(--ink)":"var(--code)")+'" stroke="var(--rule)"/>';
+  h+='<text x="'+(i*bw+bw/2)+'" y="'+(Y(v)-6)+'" text-anchor="middle" font-size="13" fill="var(--ink)">'+v+'</text><text x="'+(i*bw+bw/2)+'" y="'+(H-20)+'" text-anchor="middle" font-size="12" fill="var(--mute)">'+i+'</text>';
+  if(m==="ng"&&f.res[i]!=null)h+='<text x="'+(i*bw+bw/2)+'" y="'+(H-4)+'" text-anchor="middle" font-size="12" fill="var(--or)">→'+f.res[i]+'</text>';});
+ s.innerHTML=h;
+ $("sI").textContent=f.i<0?"start":f.i>=n?"done":f.i;
+ $("sS").textContent="["+(m==="hr"?f.st:f.st.map(j=>a[j])).join(", ")+"]";
+ $("sP").textContent=f.push+" · "+f.pop;
+ $("sA").textContent=m==="ng"?f.res.map(v=>v==null?"·":v).join(" "):m==="wm"?(f.res.join(" ")||"-"):"area "+(f.best||0);
+ $("sN").textContent=f.n;}
+function stop(){if(timer){clearInterval(timer);timer=null;$("play").textContent="Run all";}}
+$("step").addEventListener("click",()=>{stop();if(fi<frames.length-1){fi++;show();}});
+$("back").addEventListener("click",()=>{stop();if(fi>0){fi--;show();}});
+$("play").addEventListener("click",()=>{if(timer){stop();return;}if(fi>=frames.length-1)fi=0;$("play").textContent="Pause";const rm=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;if(rm){fi=frames.length-1;show();stop();return;}timer=setInterval(()=>{if(fi<frames.length-1){fi++;show();}else stop();},700);});
+["mode","ds"].forEach(id=>$(id).addEventListener("input",()=>{stop();build();}));
+const ro=new ResizeObserver(show);ro.observe(s);build();
+
+const P=[3,6,7,11];
+function koko(){const h=+$("kh").value;$("khV").textContent=h;const hrs=k=>P.reduce((t,p)=>t+Math.ceil(p/k),0);
+ let lo=1,hi=11;const probes=[];while(lo<=hi){const mid=(lo+hi)>>1;probes.push(mid);if(hrs(mid)<=h)hi=mid-1;else lo=mid+1;}
+ const pr=new Set(probes);$("kstrip").innerHTML=Array.from({length:11},(_,i)=>i+1).map(k=>'<span class="'+(hrs(k)<=h?"t":"")+(pr.has(k)?" p":"")+'" title="speed '+k+': '+hrs(k)+' h">'+k+'</span>').join("");
+ $("kres").textContent=(lo<=11?"Minimum speed "+lo:"No speed works")+". Probes: "+probes.join(" → ")+" ("+probes.length+" checks instead of 11). Orange = feasible, outlined = probed.";}
+$("kh").addEventListener("input",koko);koko();
+
+const T=[["Histogram n=1,000",0.11,20.5],["Histogram n=4,000",0.44,370.0],["Next greater, decreasing n=4,000",0.18,121.4],["Window max n=4,000, k=1,000",0.53,19.7]];
+$("times").innerHTML='<li><strong>Case</strong><span style="font-size:13px;color:var(--mute)">brute force (orange) vs pattern (grey), log scale</span><span class="v">ms</span></li>'+T.map(([l,f,b])=>{const sc=v=>Math.max(1,(Math.log10(v)+1.2)/(Math.log10(400)+1.2)*100);return '<li><span>'+l+'</span><span><div class="b" style="width:'+sc(b).toFixed(1)+'%"></div><div class="b" style="width:'+sc(f).toFixed(1)+'%;background:var(--mute);margin-top:3px"></div></span><span class="v">'+b+' · '+f+'</span></li>';}).join("");
+
+{const g=$("fbars"),A=[2,1,5,6,2,3];let h="";A.forEach((v,i)=>{const x=30+i*76,y=180-v*20;h+='<rect x="'+x+'" y="'+y+'" width="56" height="'+(v*20)+'" rx="4" fill="'+(i===2?"var(--or)":i<2?"var(--ink)":"var(--code)")+'" stroke="var(--rule)"/><text x="'+(x+28)+'" y="'+(y-6)+'" text-anchor="middle">'+v+'</text>';});g.innerHTML=h;}
+
+const G=[
+["Junior","What does binary search need: a sorted array, or something more general?","A monotone predicate over an ordered space: false…false then true…true. A sorted array gives one (a[i] ≥ target), but any space where feasibility only flips once works, including the space of possible answers."],
+["Junior","Write lower_bound without off-by-one errors.","lo, hi = 0, n − 1; while lo ≤ hi: mid = (lo + hi) // 2; if a[mid] ≥ target: hi = mid − 1 else lo = mid + 1; return lo. Invariant: left of lo is < target, right of hi is ≥ target. Returns n when every element is smaller."],
+["Junior","Daily Temperatures: days until a warmer day, in O(n).","Decreasing stack of indices. For each day i, while temps[top] < temps[i], pop j and set ans[j] = i − j. Push i. Leftover indices get 0. Each index pushed and popped at most once."],
+["Mid","Koko Eating Bananas: why binary search, and what are the bounds?","Hours needed is non-increasing in speed, so ok(k) = hours(k) ≤ h is monotone. lo = 1, hi = max(piles) (at that speed each pile takes one hour). O(n log max)."],
+["Mid","Ship packages within D days: bounds and predicate?","lo = max(weights) so every package fits, hi = sum(weights) for one day. ok(cap) greedily fills days in order and counts them ≤ D. Larger capacity never needs more days, so it is monotone."],
+["Mid","Why is the monotonic stack O(n) when there is a while loop inside the for loop?","Amortised (aggregate) analysis: each index is pushed exactly once and popped at most once, so total work across all iterations is at most 2n. A single iteration may pop many, but those elements are gone for good."],
+["Mid","Sliding window maximum in O(n).","Deque of indices with decreasing values. For each i: pop back while a[back] ≤ a[i]; push i; pop front if it is ≤ i − k; once i ≥ k − 1 the front is the max. Heap gives O(n log k); the deque is linear."],
+["Mid","Largest rectangle in a histogram.","Increasing stack. When a bar shorter than the top arrives, pop: the popped height's rectangle spans from the new top + 1 (or its recorded start) to i − 1. Append a 0 sentinel to flush. O(n). The O(n²) version expands each bar both ways."],
+["Senior","Split Array Largest Sum: compare binary search and DP.","DP over (index, parts) is O(n²·k). Binary search on the max sum S in [max, sum] with a greedy count of parts is O(n log sum). Monotone because a larger allowed S never needs more parts. Greedy is optimal for a fixed S because closing a part as late as possible never hurts."],
+["Senior","Sum of Subarray Minimums with duplicates: how do you avoid double counting?","For each i count subarrays where a[i] is the minimum: left = distance to previous strictly smaller, right = distance to next smaller-or-equal. Strict on one side and non-strict on the other assigns each subarray to exactly one of its equal minimums. Answer Σ a[i]·left·right mod 1e9+7."],
+["Senior","Shortest subarray with sum ≥ K when values can be negative.","Two pointers fail because shrinking can increase the sum. Use prefix sums P and an increasing deque of indices: while P[i] − P[front] ≥ K, record i − front and pop front; while P[i] ≤ P[back], pop back (a later, smaller prefix is always better). O(n)."],
+["Senior","K-th smallest element in a row- and column-sorted matrix.","Binary search on the value v in [min, max]; count(v) = elements ≤ v, computed in O(n) by walking from the bottom-left corner. Find the first v with count ≥ k. O(n log(max − min)). A heap gives O(k log n)."],
+["Senior","When does binary search on the answer give a wrong result silently?","When the predicate is not monotone (\"exactly k\" conditions), when bounds exclude the answer, when the check overflows, or when the check itself has a greedy bug. Validate against brute force on small random inputs, including duplicates and extremes."],
+["Staff","How do monotonic deques speed up dynamic programming?","When dp[i] = f(i) + max(dp[j]) over a sliding range j ∈ [i − k, i − 1], keep a deque of candidate j with decreasing dp. This turns O(n·k) into O(n): Jump Game VI, Constrained Subsequence Sum, and many bounded-knapsack optimisations. It is the 1D special case of the convex hull trick family."],
+["Staff","Where do these patterns show up in production systems?","git bisect (binary search over history for the first bad commit), capacity planning (smallest fleet meeting an SLO, found by load tests at bisected sizes), autoscaling and rate-limit tuning, rolling max/min windows in monitoring and trading (stock span, drawdown), and LSM/B-tree lookups which are binary searches over sorted blocks."],
+["Staff","Parallel binary search: what is it?","When many queries each need a binary search over the same sequence of events (\"after which update does query q become true?\"), run all searches in lockstep: in each of log T rounds, replay events once and test every query at its current midpoint. Total O((N + Q) log T) instead of Q separate replays."],
+["Staff","How would you test a binary search implementation thoroughly?","Property-based testing against a linear scan on random sorted arrays with duplicates, empty and single-element arrays, targets below, above and between elements, all-true and all-false predicates, and the largest index values to catch overflow. Assert the invariant on exit (lo = hi + 1)."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["Binary search on the answer requires…",["A sorted input array","A monotone feasibility predicate","Distinct values","A heap"],1,"The answer space is ordered; feasibility must flip once."],
+["Ship capacity: the correct lower bound is…",["0","1","max(weights)","sum(weights)/days"],2,"Below max(weights) a package cannot be shipped at all."],
+["Answers up to 1e9 need about how many feasibility checks?",["10","30","1,000","1e9"],1,"log2(1e9) ≈ 30."],
+["A monotonic stack's total pops over n elements are at most…",["log n","n","n log n","n²"],1,"Each index is popped at most once."],
+["For next GREATER element, the stack values are kept…",["Increasing","Decreasing","Sorted by index only","Random"],1,"A bigger arrival pops the smaller ones."],
+["Sliding window max: what do you pop from the back?",["Larger values","Values ≤ the new one","The oldest index","Nothing"],1,"They can never be a max again."],
+["Sliding window max with a deque runs in…",["O(n log k)","O(n·k)","O(n)","O(k²)"],2,"Each index enters and leaves once."],
+["Subarray sum ≥ K with negatives needs…",["Two pointers","Prefix sums + monotonic deque","Sorting","A trie"],1,"Window shrinking is unsafe with negatives."],
+["Why mid = lo + (hi − lo) / 2 in Java?",["Speed","Avoid integer overflow","Rounding up","Style"],1,"lo + hi can exceed 2³¹ − 1."],
+["Sum of Subarray Minimums with duplicates: comparisons should be…",["Strict both sides","Non-strict both sides","Strict one side, non-strict the other","Doesn't matter"],2,"Otherwise equal minimums double count or are missed."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let sc=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)sc++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=sc+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
