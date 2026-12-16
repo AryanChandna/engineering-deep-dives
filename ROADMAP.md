@@ -2,7 +2,6 @@
 
 Upcoming deep dives, in the order they will be published (a deliberately mixed order: systems, AI/ML, DSA, design and more).
 
-- [ ] DSA: Arrays & hashing + two pointers + sliding window (patterns, invariants, 25 classic problems mapped)
 - [ ] WebAssembly, V8 and the JavaScript runtime model
 - [ ] LLM inference serving: batching, paged attention (vLLM), speculative decoding, quantization
 - [ ] Backpropagation & optimizers from first principles: autodiff, SGD, Adam, LR schedules, initialization

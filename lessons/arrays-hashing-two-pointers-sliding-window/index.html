@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arrays, two pointers, windows</title>
+<meta name="claude:search" content="An in-depth interview-prep lesson on arrays and hashing, prefix sums, two pointers and sliding windows, with 25 classic problems mapped to their patterns. It opens with a step-through visualiser for a sliding window, two pointers and prefix-sum counting, then hash table internals, templates, runnable Python with real timings, interview questions with hidden answers and a scored quiz.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: every pattern is an invariant you can watch hold
+   PICTURE: a stepper that walks a window, two pointers or a prefix map over the input
+   COLOUR and TYPE: aluminium ground, black ink, one orange for the active element; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; tables scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.ctl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px;align-items:end}
+select,input[type=text]{font:16px "Geist",sans-serif;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns button{min-height:44px;padding:0 14px}
+.sim{position:relative;height:260px}
+.sim svg{position:absolute;inset:0;width:100%;height:100%}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:10px}
+.sum div{border:1px solid var(--rule);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.sum span{display:block;font-size:13px;color:var(--mute)}
+.sum strong{font:600 1.1rem "Geist Mono",monospace;overflow-wrap:anywhere}
+.rows{list-style:none;padding:0;margin:14px 0}
+.rows li{display:grid;grid-template-columns:10em minmax(0,1fr) 7em;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--rule);max-width:none;font-size:15px}
+.rows .b{height:12px;background:var(--or);border-radius:3px;min-width:2px}
+.rows .v{text-align:right;font-family:"Geist Mono",monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · DSA · 16 Dec 2026</div>
+<h1>Arrays and hashing, two pointers, sliding window</h1>
+<p class="lede">Most array and string problems are solved by one of three moves: remember what you have seen in a hash map, walk two pointers toward each other over sorted data, or grow and shrink a window that stays valid. Each comes with an invariant, a one-sentence statement that stays true at every step. Step through each pattern below and watch its invariant hold.</p>
+</header>
+
+<section class="hero" aria-label="Pattern stepper">
+<div class="ctl2">
+<label for="mode">Pattern<select id="mode"><option value="sw">Sliding window: longest substring, no repeats</option><option value="tp">Two pointers: container with most water</option><option value="ps">Prefix sum + hash: subarrays summing to k</option></select></label>
+<label for="inp">Input<input type="text" id="inp" value="abcabcbbxyz"></label>
+<div class="btns"><button type="button" id="back">Back</button><button type="button" id="step">Step</button><button type="button" id="play">Run all</button></div>
+</div>
+<div class="sim"><svg id="psvg" role="img" aria-label="Array cells with pointers and window highlighted"></svg></div>
+<div class="sum">
+<div><span>Pointers</span><strong id="sI">-</strong></div>
+<div><span>State</span><strong id="sS">-</strong></div>
+<div><span>Best / count</span><strong id="sB">-</strong></div>
+<div><span>Steps</span><strong id="sP">0</strong></div>
+</div>
+<p id="sN" style="font-size:14px;color:var(--mute);margin:10px 0 0"></p>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#hash">Hashing</a><a href="#prefix">Prefix sums</a><a href="#tp">Two pointers</a><a href="#sw">Sliding window</a><a href="#map">25 problems</a><a href="#fail">Pitfalls</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>These patterns make up a large share of interview questions at every level, and they are the first test of whether you can turn an O(n²) scan into O(n). The mental model is about what you are allowed to forget:</p>
+<ul>
+<li><strong>Hashing</strong> remembers everything seen so far, keyed by what a future element will ask for (the complement, the prefix sum, the sorted letters). Trade O(n) memory for O(1) average lookup.</li>
+<li><strong>Two pointers</strong> forget a whole row of pairs at once. On sorted data, if a[lo] + a[hi] is too small, every pair using a[lo] with anything at or left of hi is too small too, so lo can advance safely.</li>
+<li><strong>Sliding window</strong> forgets everything left of the window. It works when validity is monotone: if a window is valid, every smaller window inside it is valid too (or, for minimum windows, every larger one).</li>
+</ul>
+<p>When asked for the reasoning, state the invariant first, then the move it allows. That is what separates "I memorised this" from "I can derive the next one".</p>
+
+<h2 id="hash">Deep mechanics 1: hash maps and sets</h2>
+<p>Python's dict is an open-addressing hash table with a compact entries array. It resizes when it becomes about two-thirds full, roughly doubling, so an insert is O(1) amortised: the run below shows resizes after 6, 11, 22, 43, 86 … 87,382 keys, each about double the last. Average lookup was about 18 ns. Java's HashMap uses chaining, resizes at load factor 0.75, and turns a long bucket into a red-black tree once it holds 8 or more entries, so a bad bucket costs O(log n) instead of O(n).</p>
+<figure class="fig"><svg viewBox="0 0 760 170" role="img" aria-label="Keys hashed into slots, a collision probing to the next free slot">
+<g font-size="14" fill="var(--ink)">
+<text x="20" y="22" fill="var(--mute)">hash(key) mod 8 picks a slot; a collision probes onward</text>
+<g id="slots"></g>
+<text x="40" y="150" fill="var(--or)">"tea" collides with "eat" at slot 3 and probes to slot 5</text>
+</g></svg><figcaption>Average O(1) depends on a good hash and a load factor kept low by resizing. Worst case is O(n).</figcaption></figure>
+<p>What goes wrong: adversarial keys that all collide. In 2011 (CVE-2011-4885 and related) attackers sent web forms with thousands of colliding parameter names, turning each request into O(n²) work in PHP, Java, Python and Ruby servers. Python 3.3 made string hashing randomised per process (PYTHONHASHSEED) and later moved to SipHash. In an interview: "average O(1), worst O(n); defended by randomised hashing, and Java treeifies big buckets".</p>
+<p>Choosing a key is the creative step. Group anagrams: key = sorted letters (O(k log k)) or a 26-count tuple (O(k)). Isomorphic strings: two maps, both directions. Valid Sudoku: keys (row, digit), (col, digit), (box, digit) in one set.</p>
+
+<h2 id="prefix">Deep mechanics 2: prefix sums plus a hash map</h2>
+<p>sum(a[i..j]) = P[j+1] − P[i], where P is the running total. "How many subarrays sum to k" becomes "for each prefix P, how many earlier prefixes equal P − k", one hash lookup per element. Seed the map with {0: 1} so subarrays that start at index 0 count. It handles negative numbers, which a sliding window cannot.</p>
+<p>Same idea, other keys: count of prefix mod k (Subarray Sums Divisible by K, Continuous Subarray Sum), first index of each prefix (longest subarray with sum k, longest with equal 0s and 1s after mapping 0 to −1), prefix XOR (subarrays with XOR k). Product of Array Except Self is a prefix product from the left times a suffix product from the right, no division, O(1) extra space.</p>
+
+<h2 id="tp">Deep mechanics 3: two pointers</h2>
+<p>Three shapes:</p>
+<ul>
+<li><strong>Opposite ends on sorted data</strong> (Two Sum II, 3Sum, Container With Most Water, Trapping Rain Water). Each step discards a whole set of candidates. Container: the area is limited by the shorter wall, so moving the taller one inward can never help; move the shorter one.</li>
+<li><strong>Fast and slow, same direction</strong> (Remove Duplicates from Sorted Array, Move Zeroes, partition step of quicksort). Slow marks where the next kept element goes; fast scans. In place, O(1) space.</li>
+<li><strong>Two sequences</strong> (merge two sorted arrays from the back, Is Subsequence, intersection of sorted lists).</li>
+</ul>
+<p>3Sum is sort (O(n log n)) plus, for each i, a two-pointer scan: O(n²) total. Skip duplicates of a[i] and of a[lo] after a match, or the output repeats triplets. The run below: 2.5 ms against 259 ms for the triple loop at n = 400, a 100× gap that keeps growing linearly with n.</p>
+<p><strong>Trapping Rain Water</strong> in O(1) space: water at i is min(maxLeft, maxRight) − h[i]. Move the pointer on the lower side; on that side the running max is the binding constraint, because the other side is already known to have something at least as tall.</p>
+
+<h2 id="sw">Deep mechanics 4: sliding window</h2>
+<p>The template: expand <span class="mono">hi</span> every step; while the window is invalid, shrink <span class="mono">lo</span>; record the answer. Each index enters once and leaves once, so the inner while loop is O(n) in total, the same amortised argument as the monotonic stack.</p>
+<pre><code>lo = 0
+for hi, x in enumerate(a):
+    add(x)                    # update counts / sum
+    while not valid():
+        remove(a[lo]); lo += 1
+    best = max(best, hi - lo + 1)   # longest valid window ending at hi</code></pre>
+<p>For "shortest window that is valid" (Minimum Window Substring, Minimum Size Subarray Sum) flip it: while valid, record and shrink. For "number of subarrays with exactly K" use at-most(K) − at-most(K − 1), because "exactly" is not monotone but "at most" is.</p>
+<p>Fixed-size windows (k-length averages, Permutation in String, Find All Anagrams) slide by adding one on the right and removing one on the left, keeping a 26-count or a "matches" counter so the check is O(1) instead of comparing whole maps.</p>
+<p><strong>When a window does not work:</strong> with negative numbers, adding an element can lower the sum, so "shrink while too big" is wrong. Use prefix sums and a hash (count) or a monotonic deque over prefix sums (shortest subarray with sum ≥ K).</p>
+
+<h2 id="map">25 classic problems, mapped</h2>
+<p>Real run times from the code below (Python, ms, log scale). The brute-force cost grows with the power of n it predicts: 3Sum's triple loop goes from 32 ms to 259 ms when n doubles (8×), most-water's double loop from 22 to 92 ms (4×).</p>
+<ul class="rows" id="times"></ul>
+<div class="tbl"><table class="stack">
+<thead><tr><th>#</th><th>Problem</th><th>Pattern</th><th>Invariant or key</th></tr></thead>
+<tbody id="pmap"></tbody></table></div>
+
+<h2 id="fail">Trade-offs and failure modes</h2>
+<ul>
+<li><strong>Sorting destroys indices.</strong> Two Sum asks for original indices: use a hash map, or sort (value, index) pairs.</li>
+<li><strong>Hash map vs sort.</strong> Hash is O(n) time and O(n) memory; sort plus two pointers is O(n log n) time and O(1) extra. In memory-limited or streaming settings, the sort can win; with huge data, sorting also gives cache-friendly scans.</li>
+<li><strong>Unhashable keys.</strong> Lists cannot be dict keys in Python; use tuples. Mutable keys that change after insertion break lookups in any language.</li>
+<li><strong>Off-by-one in window length:</strong> it is hi − lo + 1 with inclusive pointers.</li>
+<li><strong>Stale map entries</strong> in Longest Substring Without Repeating: last[c] may point left of lo; check last[c] ≥ lo before jumping.</li>
+<li><strong>Integer overflow</strong> in prefix sums in Java or C++: use long.</li>
+<li><strong>Duplicates in 3Sum and 4Sum:</strong> skip equal neighbours at every pointer, not only at i.</li>
+</ul>
+
+<h2 id="code">Runnable code</h2>
+<p>Pure Python, standard library only. It checks eight fast solutions against brute force on 1,000 random inputs each, prints worked examples, times the patterns against brute force, and watches a Python dict resize as keys are inserted. Save as <span class="mono">arrays_ptrs.py</span> and run <span class="mono">python3 arrays_ptrs.py</span> (under a second).</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;Arrays and hashing, two pointers, sliding window.
+
+Every fast solution is checked against a brute-force version on random inputs,
+then timed against it. Pure standard library. Run: python3 arrays_ptrs.py
+&quot;&quot;&quot;
+import random
+import sys
+import time
+from collections import Counter, defaultdict
+
+
+# ---------- Hashing ----------
+
+def two_sum(a, target):
+    &quot;&quot;&quot;Indices (i, j), i &lt; j, with a[i] + a[j] == target. One pass, O(n).&quot;&quot;&quot;
+    seen = {}
+    for j, x in enumerate(a):
+        if target - x in seen:
+            return seen[target - x], j
+        seen[x] = j
+    return None
+
+
+def subarray_sum_k(a, k):
+    &quot;&quot;&quot;Number of subarrays summing to k (negatives allowed). Prefix sums + hash.&quot;&quot;&quot;
+    count, pre, freq = 0, 0, Counter({0: 1})
+    for x in a:
+        pre += x
+        count += freq[pre - k]
+        freq[pre] += 1
+    return count
+
+
+def brute_subarray_sum_k(a, k):
+    return sum(1 for i in range(len(a)) for j in range(i, len(a)) if sum(a[i:j + 1]) == k)
+
+
+def longest_consecutive(a):
+    &quot;&quot;&quot;Length of the longest run of consecutive integers, O(n) with a set.&quot;&quot;&quot;
+    s, best = set(a), 0
+    for x in s:
+        if x - 1 not in s:               # only start counting at a run&#x27;s start
+            y = x
+            while y + 1 in s:
+                y += 1
+            best = max(best, y - x + 1)
+    return best
+
+
+def brute_longest_consecutive(a):
+    s = sorted(set(a))
+    best = cur = 1 if s else 0
+    for p, q in zip(s, s[1:]):
+        cur = cur + 1 if q == p + 1 else 1
+        best = max(best, cur)
+    return best
+
+
+def top_k_frequent(a, k):
+    &quot;&quot;&quot;Bucket sort by frequency: O(n), no heap.&quot;&quot;&quot;
+    buckets = defaultdict(list)
+    for x, c in Counter(a).items():
+        buckets[c].append(x)
+    out = []
+    for c in range(len(a), 0, -1):
+        for x in buckets.get(c, []):
+            out.append(x)
+            if len(out) == k:
+                return out
+    return out
+
+
+def group_anagrams(words):
+    groups = defaultdict(list)
+    for w in words:
+        groups[tuple(sorted(w))].append(w)
+    return list(groups.values())
+
+
+# ---------- Two pointers ----------
+
+def three_sum(a):
+    &quot;&quot;&quot;All unique triplets summing to 0. Sort, then two pointers: O(n^2).&quot;&quot;&quot;
+    a, res = sorted(a), []
+    for i in range(len(a) - 2):
+        if i and a[i] == a[i - 1]:
+            continue
+        lo, hi = i + 1, len(a) - 1
+        while lo &lt; hi:
+            s = a[i] + a[lo] + a[hi]
+            if s &lt; 0:
+                lo += 1
+            elif s &gt; 0:
+                hi -= 1
+            else:
+                res.append((a[i], a[lo], a[hi]))
+                lo += 1
+                while lo &lt; hi and a[lo] == a[lo - 1]:
+                    lo += 1
+                hi -= 1
+    return res
+
+
+def brute_three_sum(a):
+    n, out = len(a), set()
+    for i in range(n):
+        for j in range(i + 1, n):
+            for k in range(j + 1, n):
+                if a[i] + a[j] + a[k] == 0:
+                    out.add(tuple(sorted((a[i], a[j], a[k]))))
+    return sorted(out)
+
+
+def max_water(h):
+    &quot;&quot;&quot;Container with most water: move the shorter side inward.&quot;&quot;&quot;
+    lo, hi, best = 0, len(h) - 1, 0
+    while lo &lt; hi:
+        best = max(best, min(h[lo], h[hi]) * (hi - lo))
+        if h[lo] &lt; h[hi]:
+            lo += 1
+        else:
+            hi -= 1
+    return best
+
+
+def brute_water(h):
+    return max((min(h[i], h[j]) * (j - i) for i in range(len(h)) for j in range(i + 1, len(h))), default=0)
+
+
+def trap(h):
+    &quot;&quot;&quot;Trapping rain water with two pointers and running maxima, O(1) space.&quot;&quot;&quot;
+    lo, hi, lmax, rmax, w = 0, len(h) - 1, 0, 0, 0
+    while lo &lt; hi:
+        if h[lo] &lt; h[hi]:
+            lmax = max(lmax, h[lo])
+            w += lmax - h[lo]
+            lo += 1
+        else:
+            rmax = max(rmax, h[hi])
+            w += rmax - h[hi]
+            hi -= 1
+    return w
+
+
+def brute_trap(h):
+    return sum(max(0, min(max(h[:i + 1]), max(h[i:])) - h[i]) for i in range(len(h)))
+
+
+# ---------- Sliding window ----------
+
+def longest_unique(s):
+    &quot;&quot;&quot;Longest substring without repeating characters, O(n).&quot;&quot;&quot;
+    last, lo, best = {}, 0, 0
+    for hi, c in enumerate(s):
+        if last.get(c, -1) &gt;= lo:
+            lo = last[c] + 1
+        last[c] = hi
+        best = max(best, hi - lo + 1)
+    return best
+
+
+def brute_longest_unique(s):
+    return max((j - i for i in range(len(s)) for j in range(i + 1, len(s) + 1) if len(set(s[i:j])) == j - i), default=0)
+
+
+def min_window(s, t):
+    &quot;&quot;&quot;Smallest substring of s containing every char of t (with counts).&quot;&quot;&quot;
+    need, missing = Counter(t), len(t)
+    lo, best = 0, (0, float(&quot;inf&quot;))
+    for hi, c in enumerate(s):
+        if need[c] &gt; 0:
+            missing -= 1
+        need[c] -= 1
+        if missing == 0:
+            while need[s[lo]] &lt; 0:          # shrink while still valid
+                need[s[lo]] += 1
+                lo += 1
+            if hi - lo &lt; best[1] - best[0]:
+                best = (lo, hi)
+            need[s[lo]] += 1                # give up the left char, look for more
+            missing += 1
+            lo += 1
+    return &quot;&quot; if best[1] == float(&quot;inf&quot;) else s[best[0]:best[1] + 1]
+
+
+def brute_min_window(s, t):
+    need, best = Counter(t), None
+    for i in range(len(s)):
+        for j in range(i + 1, len(s) + 1):
+            if not need - Counter(s[i:j]):
+                if best is None or j - i &lt; len(best):
+                    best = s[i:j]
+                break
+    return best or &quot;&quot;
+
+
+def timed(f, *args):
+    t = time.perf_counter()
+    f(*args)
+    return (time.perf_counter() - t) * 1000
+
+
+def main():
+    rng = random.Random(7)
+
+    print(&quot;1. Correctness: fast vs brute force, 1,000 random inputs each&quot;)
+    ok = Counter()
+    for _ in range(1000):
+        n = rng.randint(1, 25)
+        a = [rng.randint(-6, 6) for _ in range(n)]
+        h = [rng.randint(0, 9) for _ in range(n)]
+        s = &quot;&quot;.join(rng.choice(&quot;abcd&quot;) for _ in range(n))
+        t = &quot;&quot;.join(rng.choice(&quot;abc&quot;) for _ in range(rng.randint(1, 3)))
+        k = rng.randint(-4, 4)
+        ok[&quot;subarray sum = k&quot;] += subarray_sum_k(a, k) == brute_subarray_sum_k(a, k)
+        ok[&quot;longest consecutive&quot;] += longest_consecutive(a) == brute_longest_consecutive(a)
+        ok[&quot;3sum&quot;] += sorted(three_sum(a)) == brute_three_sum(a)
+        ok[&quot;most water&quot;] += max_water(h) == brute_water(h)
+        ok[&quot;trapping rain water&quot;] += trap(h) == brute_trap(h)
+        ok[&quot;longest unique substr&quot;] += longest_unique(s) == brute_longest_unique(s)
+        mw, bw = min_window(s, t), brute_min_window(s, t)
+        ok[&quot;min window substr&quot;] += len(mw) == len(bw) and (mw == &quot;&quot; or not (Counter(t) - Counter(mw)))
+    for name, c in ok.items():
+        print(f&quot;   {name:&lt;22} {c}/1000 match&quot;)
+
+    print(&quot;\n2. Examples&quot;)
+    print(f&quot;   two_sum([2,7,11,15], 9) -&gt; {two_sum([2, 7, 11, 15], 9)}&quot;)
+    print(f&quot;   top_k_frequent([1,1,1,2,2,3], 2) -&gt; {top_k_frequent([1, 1, 1, 2, 2, 3], 2)}&quot;)
+    print(f&quot;   group_anagrams(eat tea tan ate nat bat) -&gt; {group_anagrams(&#x27;eat tea tan ate nat bat&#x27;.split())}&quot;)
+    print(f&quot;   trap([0,1,0,2,1,0,1,3,2,1,2,1]) -&gt; {trap([0,1,0,2,1,0,1,3,2,1,2,1])}&quot;)
+    print(f&quot;   min_window(&#x27;ADOBECODEBANC&#x27;, &#x27;ABC&#x27;) -&gt; {min_window(&#x27;ADOBECODEBANC&#x27;, &#x27;ABC&#x27;)!r}&quot;)
+
+    print(&quot;\n3. Time, pattern vs brute force (ms)&quot;)
+    for n in (200, 400):
+        a = [rng.randint(-1000, 1000) for _ in range(n)]
+        print(f&quot;   n={n:&lt;4} 3sum            O(n^2) {timed(three_sum, a):7.1f}   O(n^3) {timed(brute_three_sum, a):8.1f}&quot;)
+        h = [rng.randint(0, 10**4) for _ in range(n * 5)]
+        print(f&quot;   n={n*5:&lt;4} most water      O(n)   {timed(max_water, h):7.2f}   O(n^2) {timed(brute_water, h):8.1f}&quot;)
+        b = [rng.randint(-5, 5) for _ in range(n)]
+        print(f&quot;   n={n:&lt;4} subarray sum=k  O(n)   {timed(subarray_sum_k, b, 3):7.2f}   O(n^3) {timed(brute_subarray_sum_k, b, 3):8.1f}&quot;)
+
+    print(&quot;\n4. Python dict internals: resizes as keys are inserted&quot;)
+    d, last = {}, sys.getsizeof({})
+    for i in range(1, 100_001):
+        d[i] = i
+        size = sys.getsizeof(d)
+        if size != last:
+            print(f&quot;   after {i:&gt;6,} keys: {last:&gt;8,} -&gt; {size:&gt;8,} bytes&quot;)
+            last = size
+    t = time.perf_counter()
+    for i in range(1, 100_001):
+        d[i]
+    lookup = (time.perf_counter() - t) / 100_000 * 1e9
+    print(f&quot;   average lookup over 100,000 keys: about {lookup:.0f} ns&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+<p>Output from a real run:</p>
+<pre><code>1. Correctness: fast vs brute force, 1,000 random inputs each
+   subarray sum = k       1000/1000 match
+   longest consecutive    1000/1000 match
+   3sum                   1000/1000 match
+   most water             1000/1000 match
+   trapping rain water    1000/1000 match
+   longest unique substr  1000/1000 match
+   min window substr      1000/1000 match
+
+2. Examples
+   two_sum([2,7,11,15], 9) -&gt; (0, 1)
+   top_k_frequent([1,1,1,2,2,3], 2) -&gt; [1, 2]
+   group_anagrams(eat tea tan ate nat bat) -&gt; [[&#x27;eat&#x27;, &#x27;tea&#x27;, &#x27;ate&#x27;], [&#x27;tan&#x27;, &#x27;nat&#x27;], [&#x27;bat&#x27;]]
+   trap([0,1,0,2,1,0,1,3,2,1,2,1]) -&gt; 6
+   min_window(&#x27;ADOBECODEBANC&#x27;, &#x27;ABC&#x27;) -&gt; &#x27;BANC&#x27;
+
+3. Time, pattern vs brute force (ms)
+   n=200  3sum            O(n^2)     0.6   O(n^3)     32.3
+   n=1000 most water      O(n)      0.06   O(n^2)     21.9
+   n=200  subarray sum=k  O(n)      0.04   O(n^3)      5.7
+   n=400  3sum            O(n^2)     2.5   O(n^3)    258.8
+   n=2000 most water      O(n)      0.12   O(n^2)     92.0
+   n=400  subarray sum=k  O(n)      0.06   O(n^3)     34.9
+
+4. Python dict internals: resizes as keys are inserted
+   after      1 keys:       64 -&gt;      224 bytes
+   after      6 keys:      224 -&gt;      352 bytes
+   after     11 keys:      352 -&gt;      632 bytes
+   after     22 keys:      632 -&gt;    1,168 bytes
+   after     43 keys:    1,168 -&gt;    2,264 bytes
+   after     86 keys:    2,264 -&gt;    4,688 bytes
+   after    171 keys:    4,688 -&gt;    9,304 bytes
+   after    342 keys:    9,304 -&gt;   18,512 bytes
+   after    683 keys:   18,512 -&gt;   36,952 bytes
+   after  1,366 keys:   36,952 -&gt;   73,808 bytes
+   after  2,731 keys:   73,808 -&gt;  147,544 bytes
+   after  5,462 keys:  147,544 -&gt;  294,992 bytes
+   after 10,923 keys:  294,992 -&gt;  589,912 bytes
+   after 21,846 keys:  589,912 -&gt; 1,310,800 bytes
+   after 43,691 keys: 1,310,800 -&gt; 2,621,528 bytes
+   after 87,382 keys: 2,621,528 -&gt; 5,242,960 bytes
+   average lookup over 100,000 keys: about 18 ns
+</code></pre>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Hash map lookups are O(1)."</strong> Average O(1); worst O(n). Say both.</li>
+<li><strong>Sliding window on arrays with negative numbers.</strong> Validity is no longer monotone; use prefix sums.</li>
+<li><strong>Counting "exactly k" with one window.</strong> Use atMost(k) − atMost(k − 1).</li>
+<li><strong>Forgetting {0: 1}</strong> in prefix-sum counting, which misses subarrays starting at index 0.</li>
+<li><strong>Two Sum: inserting before checking</strong>, so an element pairs with itself when target = 2x.</li>
+<li><strong>Container With Most Water: moving the taller wall.</strong> It can only shrink the area.</li>
+<li><strong>Longest Consecutive Sequence by sorting</strong> when O(n) is asked: use a set and only start counting at x where x − 1 is absent.</li>
+<li><strong>Comparing whole count maps each step</strong> in Find All Anagrams: O(26·n) is fine, but a running "matches" counter is the expected answer.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Exactly K distinct.</strong> Solve Subarrays with K Different Integers using atMost(K) − atMost(K − 1); verify against brute force on random arrays, then explain why a single window fails.</li>
+<li><strong>Hash flooding.</strong> In Python, build 50,000 keys whose custom <span class="mono">__hash__</span> returns a constant, time inserts against normal integer keys, and plot the O(n²) curve. Then explain what PYTHONHASHSEED protects and what it does not.</li>
+<li><strong>Streaming two-sum.</strong> Design a class with add(x) and find(target). Implement both trade-offs (O(1) add with O(n) find, or O(n) add with O(1) find) and say which you would ship for a write-heavy and a read-heavy workload.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>CPython source, <span class="mono">Objects/dictobject.c</span>, and the comments in <span class="mono">dictnotes.txt</span>: probing, the compact layout, resize policy.</li>
+<li>OpenJDK <span class="mono">java.util.HashMap</span> source comments: load factor 0.75, treeification at 8.</li>
+<li>Crosby and Wallach, "Denial of Service via Algorithmic Complexity Attacks" (USENIX Security 2003); the 2011 multi-language hash collision advisory (oCERT-2011-003).</li>
+<li>Aumasson and Bernstein, "SipHash: a fast short-input PRF" (2012).</li>
+<li>CLRS chapter 11 (hash tables), and the amortised analysis chapter for the window argument.</li>
+<li>LeetCode problem numbers for the 25 above: 1, 49, 128, 347, 238, 36, 560, 974, 525, 167, 15, 11, 42, 26, 283, 88, 3, 76, 424, 567, 438, 209, 992, 1004, 239.</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("src").textContent);$("cp").textContent="Copied";}catch(e){$("cp").textContent="Select and copy";}setTimeout(()=>{$("cp").textContent="Copy";},1500);});
+
+const PRE={sw:"abcabcbbxyz",tp:"1,8,6,2,5,4,8,3,7",ps:"1,2,-1,3,-2,2,1 | 3"};
+let frames=[],fi=0,timer=null,cells=[];
+function build(){
+ const m=$("mode").value,raw=$("inp").value,F=[];
+ if(m==="sw"){const s=[...raw.slice(0,24)];cells=s;const last={};let lo=0,best=0,bl=[0,-1];F.push({lo:0,hi:-1,state:"{}",best:0,n:"Window [lo, hi] never contains a repeated character. Expand hi; if s[hi] was seen inside the window, jump lo past it."});
+  s.forEach((c,hi)=>{let msg="";if(last[c]!==undefined&&last[c]>=lo){msg="'"+c+"' already at "+last[c]+" inside the window: jump lo to "+(last[c]+1)+". ";lo=last[c]+1;}last[c]=hi;if(hi-lo+1>best){best=hi-lo+1;bl=[lo,hi];msg+="New best "+best+".";}else msg+="Window length "+(hi-lo+1)+".";
+   F.push({lo,hi,state:"last['"+c+"']="+hi,best,bl:bl.slice(),n:"hi="+hi+" '"+c+"'. "+msg});});}
+ else if(m==="tp"){const h=raw.split(/[ ,]+/).filter(x=>x.trim()!=="").map(Number).filter(x=>!isNaN(x)).slice(0,20);cells=h;let lo=0,hi=h.length-1,best=0;F.push({lo,hi,state:"",best,n:"Area is limited by the shorter wall. Moving the taller wall inward can only shrink it, so always move the shorter one."});
+  while(lo<hi){const a=Math.min(h[lo],h[hi])*(hi-lo);best=Math.max(best,a);const mv=h[lo]<h[hi]?"lo":"hi";F.push({lo,hi,state:"area "+a,best,n:"min("+h[lo]+", "+h[hi]+") × "+(hi-lo)+" = "+a+". Move "+mv+" (the shorter wall)."});if(mv==="lo")lo++;else hi--;}
+  F.push({lo,hi,state:"done",best,n:"Pointers met after "+(h.length-1)+" moves: O(n), against "+(h.length*(h.length-1)/2)+" pairs for brute force."});}
+ else{const [arr,kk]=raw.split("|");const a=arr.split(/[ ,]+/).filter(x=>x.trim()!=="").map(Number).filter(x=>!isNaN(x)).slice(0,20),k=+(kk||3);cells=a;const fr={0:1};let pre=0,cnt=0;F.push({lo:-1,hi:-1,state:"{0:1}",best:0,n:"Count prefixes seen. A subarray ending here sums to k = "+k+" for every earlier prefix equal to (current prefix − k)."});
+  a.forEach((x,i)=>{pre+=x;const add=fr[pre-k]||0;cnt+=add;fr[pre]=(fr[pre]||0)+1;F.push({lo:-1,hi:i,state:"P="+pre+", need "+(pre-k),best:cnt,n:"a["+i+"]="+x+", prefix "+pre+". Earlier prefixes equal to "+(pre-k)+": "+add+". Total "+cnt+". Map: "+JSON.stringify(fr)});});}
+ frames=F;fi=0;show();}
+const s=$("psvg");
+function show(){const f=frames[fi];if(!f)return;const m=$("mode").value,W=s.clientWidth||600,H=s.clientHeight||260,n=Math.max(cells.length,1),cw=W/n;let h="";
+ if(m==="tp"){const mx=Math.max(...cells,1),Y=v=>H-40-(v/mx)*(H-70);
+  if(f.lo<f.hi){const top=Y(Math.min(cells[f.lo],cells[f.hi]));h+='<rect x="'+(f.lo*cw+cw/2)+'" y="'+top+'" width="'+((f.hi-f.lo)*cw)+'" height="'+(H-40-top)+'" fill="var(--or-soft)"/>';}
+  cells.forEach((v,i)=>{const on=i===f.lo||i===f.hi;h+='<rect x="'+(i*cw+cw*0.38)+'" y="'+Y(v)+'" width="'+(cw*0.24)+'" height="'+(H-40-Y(v))+'" fill="'+(on?"var(--or)":"var(--ink)")+'"/><text x="'+(i*cw+cw/2)+'" y="'+(H-22)+'" text-anchor="middle" font-size="13" fill="var(--mute)">'+v+'</text>'+(on?'<text x="'+(i*cw+cw/2)+'" y="'+(H-4)+'" text-anchor="middle" font-size="13" fill="var(--or)">'+(i===f.lo?"lo":"hi")+'</text>':"");});}
+ else{const y=H/2-24,cs=Math.min(cw-4,44);
+  if(m==="sw"&&f.bl&&f.bl[1]>=f.bl[0])h+='<rect x="'+(f.bl[0]*cw+1)+'" y="'+(y-14)+'" width="'+((f.bl[1]-f.bl[0]+1)*cw-2)+'" height="'+(cs+28)+'" rx="8" fill="none" stroke="var(--mute)" stroke-dasharray="5 4"/>';
+  if(m==="sw"&&f.hi>=f.lo)h+='<rect x="'+(f.lo*cw)+'" y="'+(y-6)+'" width="'+((f.hi-f.lo+1)*cw)+'" height="'+(cs+12)+'" rx="8" fill="var(--or-soft)"/>';
+  cells.forEach((c,i)=>{const cur=i===f.hi;h+='<rect x="'+(i*cw+(cw-cs)/2)+'" y="'+y+'" width="'+cs+'" height="'+cs+'" rx="6" fill="'+(cur?"var(--or)":"var(--code)")+'" stroke="var(--rule)"/><text x="'+(i*cw+cw/2)+'" y="'+(y+cs/2+5)+'" text-anchor="middle" font-size="15" fill="'+(cur?"#fff":"var(--ink)")+'">'+String(c).replace(/[<&]/g,"")+'</text><text x="'+(i*cw+cw/2)+'" y="'+(y+cs+24)+'" text-anchor="middle" font-size="12" fill="var(--mute)">'+i+'</text>';});
+  if(m==="sw"&&f.hi>=0)h+='<text x="'+(f.lo*cw+cw/2)+'" y="'+(y-22)+'" text-anchor="middle" font-size="13" fill="var(--or)">lo</text><text x="'+(f.hi*cw+cw/2)+'" y="'+(y+cs+44)+'" text-anchor="middle" font-size="13" fill="var(--or)">hi</text>';}
+ s.innerHTML=h;
+ $("sI").textContent=m==="ps"?(f.hi<0?"start":"i = "+f.hi):"lo "+f.lo+" · hi "+f.hi;$("sS").textContent=f.state||"-";$("sB").textContent=f.best;$("sP").textContent=fi+" / "+(frames.length-1);$("sN").textContent=f.n;}
+function stop(){if(timer){clearInterval(timer);timer=null;$("play").textContent="Run all";}}
+$("step").addEventListener("click",()=>{stop();if(fi<frames.length-1){fi++;show();}});
+$("back").addEventListener("click",()=>{stop();if(fi>0){fi--;show();}});
+$("play").addEventListener("click",()=>{if(timer){stop();return;}if(fi>=frames.length-1)fi=0;const rm=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;if(rm){fi=frames.length-1;show();return;}$("play").textContent="Pause";timer=setInterval(()=>{if(fi<frames.length-1){fi++;show();}else stop();},650);});
+$("mode").addEventListener("input",()=>{stop();$("inp").value=PRE[$("mode").value];build();});
+$("inp").addEventListener("input",()=>{stop();build();});
+const ro=new ResizeObserver(show);ro.observe(s);build();
+
+{const K=[["eat",3,3],["tan",6,6],["bat",1,1],["tea",3,5]];let h="";for(let i=0;i<8;i++){h+='<rect x="'+(40+i*86)+'" y="50" width="76" height="50" rx="6" fill="var(--code)" stroke="var(--rule)"/><text x="'+(78+i*86)+'" y="122" text-anchor="middle" fill="var(--mute)" font-size="13">'+i+'</text>';}
+ K.forEach(([k,hs,sl])=>{h+='<text x="'+(78+sl*86)+'" y="81" text-anchor="middle" fill="'+(k==="tea"?"var(--or)":"var(--ink)")+'">'+k+'</text>';});h+='<path d="M 336 46 Q 380 22 424 46" fill="none" stroke="var(--or)" stroke-width="2"/>';$("slots").innerHTML=h;}
+
+const T=[["3Sum n=400",2.5,258.8],["Most water n=2,000",0.12,92.0],["Subarray sum=k n=400",0.06,34.9],["3Sum n=200",0.6,32.3]];
+$("times").innerHTML='<li><strong>Case</strong><span style="font-size:13px;color:var(--mute)">brute force (orange) vs pattern (grey)</span><span class="v">ms</span></li>'+T.map(([l,f,b])=>{const sc=v=>Math.max(1,(Math.log10(v)+1.5)/(Math.log10(300)+1.5)*100);return '<li><span>'+l+'</span><span><div class="b" style="width:'+sc(b).toFixed(1)+'%"></div><div class="b" style="width:'+sc(f).toFixed(1)+'%;background:var(--mute);margin-top:3px"></div></span><span class="v">'+b+' · '+f+'</span></li>';}).join("");
+
+const PM=[
+["Two Sum","Hash","Store value → index; check complement before inserting"],
+["Group Anagrams","Hash","Key = sorted letters or 26-count tuple"],
+["Longest Consecutive Sequence","Hash set","Only count from x where x − 1 is absent: O(n)"],
+["Top K Frequent Elements","Hash + bucket sort","Buckets indexed by frequency, O(n)"],
+["Product of Array Except Self","Prefix/suffix","Left products × right products, no division"],
+["Valid Sudoku","Hash set","Keys (row,d), (col,d), (box,d)"],
+["Subarray Sum Equals K","Prefix sum + hash","count += seen[P − k]; seed {0:1}"],
+["Subarray Sums Divisible by K","Prefix mod + hash","Equal remainders bound a divisible subarray"],
+["Contiguous Array (equal 0s/1s)","Prefix + first index","Map 0 → −1; longest gap between equal prefixes"],
+["Two Sum II (sorted)","Two pointers","Sum too small → lo++, too big → hi−−"],
+["3Sum","Sort + two pointers","Fix i, scan the rest; skip duplicates"],
+["Container With Most Water","Two pointers","Move the shorter wall"],
+["Trapping Rain Water","Two pointers","Lower side's running max is binding"],
+["Remove Duplicates from Sorted Array","Fast/slow","slow = next write position"],
+["Move Zeroes","Fast/slow","Swap non-zeros forward, keep order"],
+["Merge Sorted Array","Two pointers from the back","Fill from the end to avoid overwrite"],
+["Longest Substring Without Repeating","Variable window","No repeats in window; jump lo past last[c]"],
+["Minimum Window Substring","Variable window (min)","While all needed counts met: record, shrink"],
+["Longest Repeating Character Replacement","Variable window","len − maxFreq ≤ k"],
+["Permutation in String","Fixed window","26 counts + matches counter"],
+["Find All Anagrams in a String","Fixed window","Same as above, record every match"],
+["Minimum Size Subarray Sum","Variable window (min)","Positive values only, so shrinking is safe"],
+["Subarrays with K Different Integers","Window, at-most trick","exact(K) = atMost(K) − atMost(K − 1)"],
+["Max Consecutive Ones III","Variable window","Zeros in window ≤ k"],
+["Sliding Window Maximum","Monotonic deque","Front is the max; pop smaller from back"]
+];
+$("pmap").innerHTML=PM.map(([p,pt,inv],i)=>'<tr><td>'+(i+1)+'</td><td>'+p+'</td><td>'+pt+'</td><td>'+inv+'</td></tr>').join("");
+
+const G=[
+["Junior","Two Sum in O(n). Why check before inserting?","One pass with value → index. For each x, if target − x is already in the map, return. Checking first stops x pairing with itself when target = 2x and keeps the earlier index first."],
+["Junior","Valid Anagram: two ways and their costs.","Sort both: O(n log n), O(1) extra if in-place. Count: 26-length array or Counter, O(n) time, O(1) or O(k) space. Mention Unicode: a fixed 26 array only works for lowercase ASCII."],
+["Junior","Remove duplicates from a sorted array in place.","Slow pointer = next write slot. Fast scans; when a[fast] != a[slow − 1], write it at slow and advance. Return slow. O(n), O(1)."],
+["Mid","Longest substring without repeating characters.","Window with last-seen index per char. For each hi, if last[c] ≥ lo, set lo = last[c] + 1. Update last[c] = hi and best = max(best, hi − lo + 1). O(n)."],
+["Mid","3Sum in O(n²) without duplicate triplets.","Sort. For each i (skip if a[i] == a[i − 1]), two pointers on i+1..n−1. On a match, record, move both, and skip equal values. Sorting costs n log n, scans cost n²."],
+["Mid","Subarray sum equals K with negative numbers.","Prefix sums and a count map seeded {0: 1}. At each step add count[P − k] then increment count[P]. A sliding window fails because adding a negative can decrease the sum."],
+["Mid","Container with most water: prove moving the shorter wall is safe.","Area = min(h[lo], h[hi]) × width. Any container using the shorter wall with a closer partner has smaller width and height no larger than that wall, so it cannot beat the current one. That wall can be discarded."],
+["Mid","Longest Consecutive Sequence in O(n).","Put all values in a set. For each x with x − 1 not in the set, count up while x + k is present. Every element is visited a constant number of times across all runs."],
+["Mid","Minimum Window Substring.","Counts needed from t and a missing counter. Expand hi, decrementing missing for useful chars. When missing = 0, shrink lo while the window stays valid, record, then release s[lo] and continue. O(|s| + |t|)."],
+["Senior","Why is the sliding window O(n) when there is a while loop inside the for loop?","Each index is added once by hi and removed at most once by lo, so total work across all iterations is at most 2n operations: amortised O(1) per step."],
+["Senior","Count subarrays with exactly K distinct integers.","Exactly is not monotone in window size, but at-most is. exact(K) = atMost(K) − atMost(K − 1); each atMost is a standard window that adds hi − lo + 1 per step."],
+["Senior","Hash map average vs worst case, and how languages defend against attacks.","Average O(1) with a good hash and load factor kept under a threshold by resizing (Python about 2/3, Java 0.75); worst O(n) when keys collide. 2011 hash-flooding attacks hit many web stacks; defences: per-process randomised SipHash (Python, Rust), Java's treeified buckets (O(log n)), request parameter limits."],
+["Senior","Product of Array Except Self in O(1) extra space, and why no division?","Write left products into the output, then sweep from the right with a running suffix product. Division fails with zeros (one zero leaves only one non-zero result; two zeros make all zero) and may be disallowed."],
+["Senior","Find all anagrams of p in s efficiently.","Fixed window of length |p| with a 26-count difference and a counter of letters whose counts match. Sliding updates two letters and the counter in O(1), so the total is O(|s|)."],
+["Staff","Two Sum where the data does not fit in memory.","Sort externally (or shard by hash of value and of target − value so complements land in the same shard), then two pointers or per-shard hash joins. Discuss memory per shard, skew from hot values, and that this is exactly a distributed hash join."],
+["Staff","Streaming: distinct elements in the last N events at high volume.","Sliding window with a count map gives exact answers at O(distinct) memory. If memory is tight, use approximate sketches (HyperLogLog per time bucket, merged over the window) and state the error bound (about 1.04/√m)."],
+["Staff","When would you choose sort + two pointers over a hash map in production?","When memory is constrained, data is already sorted or indexed (B-tree scans, sorted SSTables), when you need deterministic iteration order, or when cache-friendly sequential scans beat random hash probes on large data. Hash wins for unsorted in-memory data with frequent lookups."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["Subarray sum equals k with negative values needs…",["Sliding window","Prefix sums + hash map","Two pointers","Binary search"],1,"Window validity is not monotone with negatives."],
+["The prefix-count map must start as…",["{}","{0: 1}","{k: 1}","{0: 0}"],1,"Counts subarrays beginning at index 0."],
+["Container With Most Water: which pointer moves?",["The taller wall","The shorter wall","Both","The left always"],1,"Moving the taller can only lose area."],
+["3Sum after sorting runs in…",["O(n)","O(n log n)","O(n²)","O(n³)"],2,"n starting points × linear scan."],
+["Python dicts resize at roughly what fill level?",["1/2","2/3","3/4","Full"],1,"About two-thirds; Java HashMap is 0.75."],
+["Java HashMap turns a bucket into a tree at…",["2 entries","4 entries","8 entries","64 entries"],2,"Treeify threshold 8 (table ≥ 64)."],
+["Exactly K distinct subarrays =",["atMost(K)","atMost(K) − atMost(K − 1)","atLeast(K)","K × n"],1,"Exactly is not monotone; at-most is."],
+["Window length with inclusive lo and hi is…",["hi − lo","hi − lo + 1","hi + lo","hi − lo − 1"],1,"Both ends count."],
+["Longest Consecutive Sequence in O(n) starts counting only at…",["The minimum","x where x − 1 is absent","Every x","Sorted order"],1,"Each run is counted once."],
+["Two Sum: why check the map before inserting x?",["Speed","Avoid pairing x with itself","Sorting","Memory"],1,"target = 2x would match itself."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let sc=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)sc++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=sc+" / "+Q.length;});
+}
+</script>
+</body>
+</html>

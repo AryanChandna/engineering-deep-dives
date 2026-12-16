@@ -1,0 +1,42 @@
+1. Correctness: fast vs brute force, 1,000 random inputs each
+   subarray sum = k       1000/1000 match
+   longest consecutive    1000/1000 match
+   3sum                   1000/1000 match
+   most water             1000/1000 match
+   trapping rain water    1000/1000 match
+   longest unique substr  1000/1000 match
+   min window substr      1000/1000 match
+
+2. Examples
+   two_sum([2,7,11,15], 9) -> (0, 1)
+   top_k_frequent([1,1,1,2,2,3], 2) -> [1, 2]
+   group_anagrams(eat tea tan ate nat bat) -> [['eat', 'tea', 'ate'], ['tan', 'nat'], ['bat']]
+   trap([0,1,0,2,1,0,1,3,2,1,2,1]) -> 6
+   min_window('ADOBECODEBANC', 'ABC') -> 'BANC'
+
+3. Time, pattern vs brute force (ms)
+   n=200  3sum            O(n^2)     0.6   O(n^3)     32.3
+   n=1000 most water      O(n)      0.06   O(n^2)     21.9
+   n=200  subarray sum=k  O(n)      0.04   O(n^3)      5.7
+   n=400  3sum            O(n^2)     2.5   O(n^3)    258.8
+   n=2000 most water      O(n)      0.12   O(n^2)     92.0
+   n=400  subarray sum=k  O(n)      0.06   O(n^3)     34.9
+
+4. Python dict internals: resizes as keys are inserted
+   after      1 keys:       64 ->      224 bytes
+   after      6 keys:      224 ->      352 bytes
+   after     11 keys:      352 ->      632 bytes
+   after     22 keys:      632 ->    1,168 bytes
+   after     43 keys:    1,168 ->    2,264 bytes
+   after     86 keys:    2,264 ->    4,688 bytes
+   after    171 keys:    4,688 ->    9,304 bytes
+   after    342 keys:    9,304 ->   18,512 bytes
+   after    683 keys:   18,512 ->   36,952 bytes
+   after  1,366 keys:   36,952 ->   73,808 bytes
+   after  2,731 keys:   73,808 ->  147,544 bytes
+   after  5,462 keys:  147,544 ->  294,992 bytes
+   after 10,923 keys:  294,992 ->  589,912 bytes
+   after 21,846 keys:  589,912 -> 1,310,800 bytes
+   after 43,691 keys: 1,310,800 -> 2,621,528 bytes
+   after 87,382 keys: 2,621,528 -> 5,242,960 bytes
+   average lookup over 100,000 keys: about 18 ns

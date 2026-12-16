@@ -33,6 +33,7 @@ Browse the lessons at **https://aryanchandna.github.io/engineering-deep-dives/**
 | 10 | [CPU performance: caches, branches, SIMD and false sharing](lessons/cpu-performance-caches-branches-simd-false-sharing/index.html): memory hierarchy, cache lines and associativity, TLBs, MESI, out-of-order execution, branch prediction, SIMD and auto-vectorization, false sharing, perf and top-down profiling | Systems | [`cpu_perf.c`](lessons/cpu-performance-caches-branches-simd-false-sharing/code/cpu_perf.c) (C, pthreads) |
 | 11 | [Diffusion models and image generation, end to end](lessons/diffusion-models-image-generation/index.html): forward process and schedules, noise prediction and score matching, DDPM vs DDIM vs ODE solvers, U-Net and DiT, latent diffusion, classifier-free guidance, ControlNet and LoRA, flow matching and distillation | AI/ML | [`diffusion.py`](lessons/diffusion-models-image-generation/code/diffusion.py) (stdlib) |
 | 12 | [Binary search on the answer, monotonic stacks and queues](lessons/binary-search-monotonic-stack-queue/index.html): the first-true template, feasibility predicates, next greater/smaller, largest rectangle, sliding window max, deque-optimised DP, amortised analysis | DSA | [`bs_mono.py`](lessons/binary-search-monotonic-stack-queue/code/bs_mono.py) (stdlib) |
+| 13 | [Arrays and hashing, two pointers, sliding window](lessons/arrays-hashing-two-pointers-sliding-window/index.html): hash table internals and hash flooding, prefix sums with a hash map, opposite-end and fast/slow pointers, variable and fixed windows, the at-most-K trick, 25 classic problems mapped | DSA | [`arrays_ptrs.py`](lessons/arrays-hashing-two-pointers-sliding-window/code/arrays_ptrs.py) (stdlib) |
 
 New lessons are added regularly. See [ROADMAP.md](ROADMAP.md) for what's coming.
 
@@ -54,6 +55,7 @@ python3 lessons/system-design-rate-limiter-api-gateway/code/rate_limiter.py
 cc -O2 -pthread lessons/cpu-performance-caches-branches-simd-false-sharing/code/cpu_perf.c -o cpu_perf && ./cpu_perf
 python3 lessons/diffusion-models-image-generation/code/diffusion.py
 python3 lessons/binary-search-monotonic-stack-queue/code/bs_mono.py
+python3 lessons/arrays-hashing-two-pointers-sliding-window/code/arrays_ptrs.py
 ```
 
 ## Contributing
