@@ -1,0 +1,45 @@
+1. Hidden classes: objects share a map only if built the same way
+   {x,y} vs {x,y}                 same map: true
+   {x,y} vs {y,x}                 same map: false
+   {x,y} vs delete y then re-add  same map: false
+   {x,y} vs add z then delete z   same map: false
+
+2. Inline caches: one property read, objects of 1, 4 or 16 shapes
+    1 shape(s), monomorphic    1.5 ns per read
+    4 shape(s), polymorphic    4.5 ns per read
+   16 shape(s), megamorphic    7.2 ns per read
+
+3. Elements kinds: summing 1,000,000 numbers stored four ways
+   PACKED_SMI         0.69 ms
+   PACKED_DOUBLE      0.70 ms
+   HOLEY_SMI          1.11 ms
+   PACKED_ELEMENTS    0.85 ms
+
+4. Event loop: order in which queued callbacks run
+   inside this ES module (top-level code already runs as a microtask):
+     1. synchronous code
+     2. promise.then
+     3. queueMicrotask
+     4. process.nextTick
+     5. setImmediate
+     6. setTimeout 0
+   same code as a CommonJS script (node -e):
+     1. synchronous code
+     2. process.nextTick
+     3. promise.then
+     4. queueMicrotask
+     5. setImmediate
+     6. setTimeout 0
+
+5. Garbage collection while allocating 2,000,000 short-lived objects
+   allocation loop: 12 ms
+   minor (scavenge)        12 pauses, 1.0 ms total, 0.08 ms average
+
+6. WebAssembly module assembled from bytes
+   module size: 130 bytes; header 00 61 73 6d 01 00 00 00
+   wasm fib(25) = 75025, JS fib(25) = 75025
+   fib(32), 7 million calls: wasm 11 ms, JS 11 ms
+   linear memory: 65536 bytes; sum of 0..999 written by JS, read by wasm = 499500
+   200,000 tiny JS->wasm calls: 6 ns each
+   out-of-bounds typed-array write: silently ignored by JS
+   out-of-bounds wasm load: RuntimeError: memory access out of bounds

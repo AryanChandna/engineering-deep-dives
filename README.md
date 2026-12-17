@@ -34,6 +34,7 @@ Browse the lessons at **https://aryanchandna.github.io/engineering-deep-dives/**
 | 11 | [Diffusion models and image generation, end to end](lessons/diffusion-models-image-generation/index.html): forward process and schedules, noise prediction and score matching, DDPM vs DDIM vs ODE solvers, U-Net and DiT, latent diffusion, classifier-free guidance, ControlNet and LoRA, flow matching and distillation | AI/ML | [`diffusion.py`](lessons/diffusion-models-image-generation/code/diffusion.py) (stdlib) |
 | 12 | [Binary search on the answer, monotonic stacks and queues](lessons/binary-search-monotonic-stack-queue/index.html): the first-true template, feasibility predicates, next greater/smaller, largest rectangle, sliding window max, deque-optimised DP, amortised analysis | DSA | [`bs_mono.py`](lessons/binary-search-monotonic-stack-queue/code/bs_mono.py) (stdlib) |
 | 13 | [Arrays and hashing, two pointers, sliding window](lessons/arrays-hashing-two-pointers-sliding-window/index.html): hash table internals and hash flooding, prefix sums with a hash map, opposite-end and fast/slow pointers, variable and fixed windows, the at-most-K trick, 25 classic problems mapped | DSA | [`arrays_ptrs.py`](lessons/arrays-hashing-two-pointers-sliding-window/code/arrays_ptrs.py) (stdlib) |
+| 14 | [WebAssembly, V8 and the JavaScript runtime model](lessons/v8-webassembly-javascript-runtime/index.html): event loop tasks and microtasks, Node phases and nextTick, Ignition/Sparkplug/Maglev/TurboFan, hidden classes and inline caches, elements kinds, Orinoco GC, Wasm binary format and linear memory | Runtimes | [`v8_wasm.ts`](lessons/v8-webassembly-javascript-runtime/code/v8_wasm.ts) (Node 22.6+) |
 
 New lessons are added regularly. See [ROADMAP.md](ROADMAP.md) for what's coming.
 
@@ -56,6 +57,7 @@ cc -O2 -pthread lessons/cpu-performance-caches-branches-simd-false-sharing/code/
 python3 lessons/diffusion-models-image-generation/code/diffusion.py
 python3 lessons/binary-search-monotonic-stack-queue/code/bs_mono.py
 python3 lessons/arrays-hashing-two-pointers-sliding-window/code/arrays_ptrs.py
+node --allow-natives-syntax --experimental-strip-types lessons/v8-webassembly-javascript-runtime/code/v8_wasm.ts
 ```
 
 ## Contributing

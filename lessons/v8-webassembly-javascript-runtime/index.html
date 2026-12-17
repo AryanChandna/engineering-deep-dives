@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>V8, WebAssembly and the event loop</title>
+<meta name="claude:search" content="An in-depth engineering lesson on the JavaScript runtime model, the V8 engine and WebAssembly: the event loop with tasks and microtasks, Node phases, Ignition, Sparkplug, Maglev and TurboFan, hidden classes and inline caches, elements kinds, garbage collection and Wasm linear memory. It opens with an event loop stepper showing the call stack and queues, then diagrams, runnable TypeScript with real output, interview questions with hidden answers and a scored quiz.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: predict the output, then watch the queues prove it
+   PICTURE: an event loop stepper with the source, call stack, microtask and macrotask queues
+   COLOUR and TYPE: aluminium ground, black ink, one orange for the running line; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; diagrams scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.ctl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:10px;align-items:end}
+select{font:16px "Geist",sans-serif;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns button{min-height:44px;padding:0 14px}
+.loop{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px}
+@media(max-width:700px){.loop{grid-template-columns:minmax(0,1fr)}}
+.src{margin:0;font-size:14px;line-height:1.6}
+.src span{display:block;padding:0 6px;border-radius:4px}
+.src .on{background:var(--or);color:#fff}
+.qs{display:grid;gap:8px}
+.qb{border:1px solid var(--rule);border-radius:8px;padding:6px 10px;background:var(--bg);min-height:56px}
+.qb>span{display:block;font-size:13px;color:var(--mute)}
+.qb i{font-style:normal;display:inline-block;margin:3px 4px 0 0;padding:2px 8px;border-radius:6px;background:var(--code);border:1px solid var(--rule);font:13px "Geist Mono",monospace}
+.qb .hot{background:var(--or-soft);border-color:var(--or)}
+.rows{list-style:none;padding:0;margin:14px 0}
+.rows li{display:grid;grid-template-columns:11em minmax(0,1fr) 5em;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--rule);max-width:none;font-size:15px}
+.rows .b{height:12px;background:var(--or);border-radius:3px;min-width:2px}
+.rows .v{text-align:right;font-family:"Geist Mono",monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · Runtimes · 17 Dec 2026</div>
+<h1>WebAssembly, V8 and the JavaScript runtime model</h1>
+<p class="lede">JavaScript runs one call stack, and everything asynchronous is a queue that waits for that stack to empty. Under the stack, V8 turns your code into bytecode, watches what types actually flow through it, and compiles hot functions into machine code that assumes those types stay the same. WebAssembly skips the guessing: it arrives typed, in a sandboxed linear memory. Step through the event loop below and predict each line of output before it appears.</p>
+</header>
+
+<section class="hero" aria-label="Event loop stepper">
+<div class="ctl2">
+<label for="sc">Program<select id="sc"></select></label>
+<div class="btns"><button type="button" id="back">Back</button><button type="button" id="step">Step</button><button type="button" id="play">Run all</button></div>
+</div>
+<div class="loop">
+<pre class="src" id="code" aria-label="Program source"></pre>
+<div class="qs">
+<div class="qb"><span>Call stack</span><div id="qS"></div></div>
+<div class="qb"><span>Microtasks (promises, queueMicrotask, await)</span><div id="qM"></div></div>
+<div class="qb"><span>Macrotasks (timers, I/O, messages)</span><div id="qT"></div></div>
+<div class="qb"><span>Console output</span><div id="qO"></div></div>
+</div>
+</div>
+<p id="sN" style="font-size:14px;color:var(--mute);margin:10px 0 0"></p>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#loop">Event loop</a><a href="#pipe">V8 pipeline</a><a href="#maps">Hidden classes</a><a href="#elem">Elements kinds</a><a href="#gc">Garbage collection</a><a href="#wasm">WebAssembly</a><a href="#fail">Failure modes</a><a href="#code2">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>Node.js servers, browsers, Deno, Cloudflare Workers, Electron apps and edge functions all run JavaScript on a small set of engines: V8 (Chrome, Node, Deno, Workers), SpiderMonkey (Firefox) and JavaScriptCore (Safari, Bun). Knowing how they execute code explains why one blocking loop freezes every request on a Node server, why a "harmless" object shape change can make a hot path five times slower, and when WebAssembly is worth its complexity.</p>
+<ul>
+<li><strong>Runtime model:</strong> one thread runs your JavaScript to completion, then drains the microtask queue, then takes the next macrotask. Nothing pre-empts a running function.</li>
+<li><strong>Engine model:</strong> V8 is a speculative optimiser. It runs bytecode first, records the types and shapes it sees, compiles hot code assuming they stay the same, and falls back (deoptimises) when they don't.</li>
+<li><strong>WebAssembly model:</strong> a typed, stack-based bytecode for a sandboxed machine with its own linear memory. No guessing is needed, so performance is predictable, but every call across the JS boundary and every copy of data costs something.</li>
+</ul>
+
+<h2 id="loop">Deep mechanics 1: the event loop</h2>
+<p>The HTML spec defines a loop: run one task (a macrotask) to completion, then run every microtask, including microtasks queued by microtasks, then possibly render (about every 16.7 ms at 60 Hz), then take the next task. Promise reactions, <span class="mono">queueMicrotask</span> and the continuation after <span class="mono">await</span> are microtasks. <span class="mono">setTimeout</span>, I/O callbacks, <span class="mono">postMessage</span> and UI events are tasks.</p>
+<p>Node runs the same idea on libuv, in phases: timers, pending callbacks, poll (I/O), check (<span class="mono">setImmediate</span>), close callbacks. Between each callback it drains <span class="mono">process.nextTick</span> callbacks and then promise microtasks. Two facts worth stating precisely in an interview:</p>
+<ul>
+<li>In a CommonJS script, <span class="mono">process.nextTick</span> runs before promise callbacks. In an ES module, the top-level code is itself running inside a microtask, so promise callbacks queued there run first and nextTick waits. The code below prints both orders from the same program.</li>
+<li><span class="mono">setTimeout(fn, 0)</span> versus <span class="mono">setImmediate</span> from the main script is not deterministic (it depends on whether 1 ms has passed when the loop starts). Inside an I/O callback, setImmediate always runs first. Browsers also clamp nested timers to at least 4 ms after five levels.</li>
+</ul>
+<p>Starvation: because microtasks drain completely, a promise chain that keeps queueing more promises blocks timers, I/O and rendering just as surely as a <span class="mono">while(true)</span>. CPU-heavy work belongs in a worker thread (Node <span class="mono">worker_threads</span>, browser Web Workers), which has its own isolate, heap and event loop and communicates by message passing or <span class="mono">SharedArrayBuffer</span>.</p>
+
+<h2 id="pipe">Deep mechanics 2: the V8 compilation pipeline</h2>
+<figure class="fig"><svg viewBox="0 0 760 210" role="img" aria-label="Source to parser to Ignition bytecode, then Sparkplug, Maglev and TurboFan, with deoptimisation back to Ignition">
+<g font-size="13" fill="var(--ink)" id="pipesvg"></g></svg><figcaption>Every function starts in the interpreter. Hotter functions move right; a failed assumption sends execution back to bytecode.</figcaption></figure>
+<ul>
+<li><strong>Parsing.</strong> V8 pre-parses most functions lazily (it only checks syntax and scopes) and fully parses a function when it is first called. Bytecode can be cached across runs (code cache).</li>
+<li><strong>Ignition</strong> (2016): a register-based bytecode interpreter. Bytecode is compact (often a quarter to half the size of baseline machine code) and every operation records type feedback in a feedback vector.</li>
+<li><strong>Sparkplug</strong> (2021): a non-optimising baseline compiler that translates bytecode straight to machine code with no analysis, very fast to compile.</li>
+<li><strong>Maglev</strong> (2023): a mid-tier optimising compiler with SSA and type feedback, about ten times faster to compile than TurboFan, good enough for most warm code.</li>
+<li><strong>TurboFan:</strong> the top tier. Inlining, escape analysis (objects that never escape are never allocated), bounds-check elimination and type specialisation, all guarded by checks.</li>
+<li><strong>Deoptimisation:</strong> when a guard fails (a new shape, a non-Smi number, an out-of-bounds read) the optimised frame is rebuilt as an interpreter frame and execution continues in bytecode. Repeated deopts can mark a function as not worth optimising for a while.</li>
+</ul>
+<p>Numbers you can quote: small integers (Smis) are 31-bit values stored inline in the pointer on 64-bit V8 with pointer compression; pointer compression (2020) stores heap pointers as 32-bit offsets into a 4 GB cage, saving up to about 40% of heap memory.</p>
+
+<h2 id="maps">Deep mechanics 3: hidden classes and inline caches</h2>
+<p>JavaScript objects are dictionaries in the language, but V8 gives each object a <strong>map</strong> (hidden class) that records its property names and their offsets. Objects built with the same properties in the same order share a map and form a <strong>transition tree</strong>: {} → {x} → {x, y}. With a known map, reading o.x is one memory load at a fixed offset.</p>
+<figure class="fig"><svg viewBox="0 0 760 170" role="img" aria-label="Map transition tree: empty map to x then x,y, and a separate branch y then y,x">
+<g font-size="14" fill="var(--ink)">
+<rect x="20" y="65" width="110" height="40" rx="8" fill="var(--paper)" stroke="var(--rule)"/><text x="75" y="90" text-anchor="middle">Map0 {}</text>
+<rect x="200" y="20" width="130" height="40" rx="8" fill="var(--paper)" stroke="var(--rule)"/><text x="265" y="45" text-anchor="middle">Map1 {x}</text>
+<rect x="400" y="20" width="160" height="40" rx="8" fill="var(--or-soft)" stroke="var(--or)"/><text x="480" y="45" text-anchor="middle">Map2 {x, y}</text>
+<rect x="200" y="110" width="130" height="40" rx="8" fill="var(--paper)" stroke="var(--rule)"/><text x="265" y="135" text-anchor="middle">Map3 {y}</text>
+<rect x="400" y="110" width="160" height="40" rx="8" fill="var(--paper)" stroke="var(--rule)"/><text x="480" y="135" text-anchor="middle">Map4 {y, x}</text>
+<path d="M130 80 L200 42 M130 90 L200 128 M330 40 L400 40 M330 130 L400 130" stroke="var(--ink)" fill="none"/>
+<text x="580" y="45" fill="var(--mute)">a, b share this map</text><text x="580" y="135" fill="var(--mute)">c lands here</text>
+</g></svg><figcaption>Same properties, different order, different map. Deleting a property usually drops the object into slow dictionary mode.</figcaption></figure>
+<p>An <strong>inline cache</strong> at each property access site remembers which maps it has seen: one map is monomorphic (fastest), two to four is polymorphic (a short chain of checks), more than four is megamorphic (a global hash lookup). The run below measured 1.5 ns per read monomorphic, 4.5 ns with 4 shapes and 7.2 ns with 16, about five times slower for the same line of code.</p>
+<ul class="rows" id="ic"></ul>
+<p>Practical rules: initialise every field in the constructor in the same order, don't <span class="mono">delete</span> properties on hot objects (set to undefined or use a Map), keep functions monomorphic by passing them one kind of object, and prefer classes or factory functions over ad-hoc object literals for hot data.</p>
+
+<h2 id="elem">Deep mechanics 4: elements kinds</h2>
+<p>Arrays carry an elements kind that only moves toward more general: PACKED_SMI → PACKED_DOUBLE → PACKED_ELEMENTS, and each has a HOLEY twin. One string makes the array generic; one hole (from <span class="mono">new Array(n)</span> or skipping an index) makes it holey forever, and holey reads must check the prototype chain for a missing element. In the run, summing a holey Smi array took 1.11 ms against 0.69 ms packed, about 60% slower. Fill arrays with push or a literal, keep them one type, and use typed arrays (<span class="mono">Float64Array</span>, <span class="mono">Int32Array</span>) for numeric data.</p>
+
+<h2 id="gc">Deep mechanics 5: garbage collection (Orinoco)</h2>
+<p>V8's heap is generational because most objects die young. The young generation (semi-spaces, a few MB to tens of MB) is collected by a parallel <strong>scavenger</strong> that copies survivors; objects surviving two scavenges are promoted to the old generation, collected by <strong>mark-compact</strong> with concurrent marking on helper threads and incremental steps to keep pauses short. In the run, allocating 2 million short-lived objects triggered 12 scavenges totalling about 1 ms, 0.08 ms each, and no major collection.</p>
+<p>Production knobs and symptoms: Node's default old-space limit depends on system memory (raise with <span class="mono">--max-old-space-size</span>); a heap that grows until "JavaScript heap out of memory" is almost always a leak (closures holding large objects, unbounded caches, listeners never removed); long major pauses show up as p99 latency spikes. Find leaks with heap snapshots (three snapshots, compare retained sizes) and <span class="mono">--trace-gc</span>.</p>
+
+<h2 id="wasm">Deep mechanics 6: WebAssembly</h2>
+<p>A Wasm module is a binary: the magic <span class="mono">00 61 73 6d</span>, version 1, then sections (types, imports, functions, memory, exports, code). The code is a typed stack machine with i32, i64, f32, f64 (plus v128 SIMD and reference types). The module in the code below is assembled by hand in 130 bytes and exports a recursive fib, a loop that sums an array, and its memory.</p>
+<figure class="fig"><svg viewBox="0 0 760 150" role="img" aria-label="JavaScript and WebAssembly sharing one linear memory buffer">
+<g font-size="13" fill="var(--ink)">
+<rect x="20" y="40" width="170" height="70" rx="8" fill="var(--paper)" stroke="var(--rule)"/><text x="105" y="70" text-anchor="middle">JavaScript</text><text x="105" y="90" text-anchor="middle" fill="var(--mute)">Int32Array view</text>
+<rect x="250" y="40" width="260" height="70" rx="8" fill="var(--or-soft)" stroke="var(--or)"/><text x="380" y="70" text-anchor="middle">Linear memory (ArrayBuffer)</text><text x="380" y="90" text-anchor="middle" fill="var(--mute)">64 KiB pages, bounds-checked</text>
+<rect x="570" y="40" width="170" height="70" rx="8" fill="var(--paper)" stroke="var(--rule)"/><text x="655" y="70" text-anchor="middle">Wasm code</text><text x="655" y="90" text-anchor="middle" fill="var(--mute)">i32.load / i32.store</text>
+<path d="M190 75 L250 75 M510 75 L570 75" stroke="var(--ink)" fill="none"/><text x="380" y="138" text-anchor="middle" fill="var(--mute)">Strings and objects must be copied in as bytes; numbers pass directly</text>
+</g></svg><figcaption>Wasm cannot touch the JS heap or the DOM directly; it gets numbers, its own memory, and the functions you import into it.</figcaption></figure>
+<ul>
+<li><strong>Compilation in V8:</strong> Liftoff, a single-pass baseline compiler, produces code as fast as bytes stream in (<span class="mono">instantiateStreaming</span>), then TurboFan recompiles hot functions in the background and tiers up.</li>
+<li><strong>Safety:</strong> every memory access is bounds-checked (on 64-bit, usually by reserving guard pages so the check is free), control flow is structured so code cannot jump to arbitrary addresses, and the module only sees what you import. The run shows an out-of-bounds load trapping with "memory access out of bounds".</li>
+<li><strong>Performance truths:</strong> for this recursive fib, Wasm and JITed JS took the same 11 ms. Wasm wins on predictable numeric loops, SIMD, 64-bit integers, and on code that would have deoptimised; it loses when you copy large data or strings across the boundary for small amounts of work. A JS-to-Wasm call measured about 6 ns.</li>
+<li><strong>Where it is used:</strong> Figma's renderer (C++ compiled to Wasm; they reported load time cut by 3×), Google Earth, AutoCAD web, Photoshop on the web, SQLite in the browser, ffmpeg.wasm, Cloudflare Workers and Fastly Compute (Wasm as a fast-starting sandbox), and plugin systems such as Envoy filters and Shopify Functions.</li>
+<li><strong>Newer pieces:</strong> WASI (system interface for running outside the browser), the component model (typed interfaces between modules), WasmGC (garbage-collected structs so Kotlin, Dart and Java compile without shipping their own GC; shipped in Chrome 119, 2023), threads with SharedArrayBuffer and atomics, memory64 for more than 4 GB.</li>
+</ul>
+
+<h2 id="fail">Trade-offs, failure modes and public incidents</h2>
+<ul>
+<li><strong>Blocking the loop.</strong> One synchronous JSON.parse of a 100 MB body, a catastrophic regex or a crypto call on the main thread stops every request. Cloudflare's 2 July 2019 global outage came from a WAF regex with catastrophic backtracking that pegged CPUs across its edge (not Node, but the same single-thread failure shape). Mitigate with worker threads, streaming parsers, and regex engines or lint rules that prevent backtracking.</li>
+<li><strong>Microtask starvation</strong> from recursive promise chains, and <span class="mono">process.nextTick</span> recursion, which starves I/O completely.</li>
+<li><strong>Unhandled rejections</strong> crash Node by default since v15.</li>
+<li><strong>Deopt loops:</strong> hot functions fed varying shapes or mixed number types. Diagnose with <span class="mono">--trace-deopt</span>, <span class="mono">--trace-opt</span> and the CPU profiler.</li>
+<li><strong>Memory leaks</strong> in long-lived processes; the heap limit is per isolate.</li>
+<li><strong>Spectre (2018)</strong> showed that JIT-compiled code can read across process memory through timing side channels; browsers responded with site isolation, coarser timers, and gating SharedArrayBuffer behind cross-origin isolation headers (COOP/COEP).</li>
+<li><strong>Wasm misuse:</strong> rewriting DOM-heavy code in Wasm usually slows it down because every DOM call crosses the boundary; large Wasm binaries also cost download and compile time on mobile.</li>
+</ul>
+
+<h2 id="code2">Runnable code</h2>
+<p>TypeScript for Node 22.6 or later, no dependencies. It checks maps with V8's internal <span class="mono">%HaveSameMap</span>, times monomorphic versus megamorphic property reads, compares elements kinds, prints event-loop order in an ES module and in CommonJS, counts GC pauses with <span class="mono">perf_hooks</span>, and assembles a WebAssembly module byte by byte. Save as <span class="mono">v8_wasm.ts</span> and run <span class="mono">node --allow-natives-syntax --experimental-strip-types v8_wasm.ts</span> (under a second).</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>// V8 and WebAssembly, measured.
+// Hidden classes, inline caches, elements kinds, the event loop, GC,
+// and a hand-assembled WebAssembly module (no toolchain, just bytes).
+//
+// Run (Node 22.6+):
+//   node --allow-natives-syntax --experimental-strip-types v8_wasm.ts
+// The %-functions are V8 internals exposed only with --allow-natives-syntax.
+
+import { PerformanceObserver } from &quot;node:perf_hooks&quot;;
+import { execFileSync } from &quot;node:child_process&quot;;
+
+const natives = (src: string): ((...a: unknown[]) =&gt; unknown) | null =&gt; {
+  try { return new Function(&quot;...a&quot;, src) as (...a: unknown[]) =&gt; unknown; } catch { return null; }
+};
+const sameMap = natives(&quot;return %HaveSameMap(a[0], a[1]);&quot;);
+
+function ms(f: () =&gt; void): number {
+  const t = performance.now(); f(); return performance.now() - t;
+}
+
+// ---------- 1. Hidden classes (maps) ----------
+function hiddenClasses(): void {
+  console.log(&quot;1. Hidden classes: objects share a map only if built the same way&quot;);
+  if (!sameMap) { console.log(&quot;   (run with --allow-natives-syntax to see map checks)&quot;); return; }
+  const a: any = { x: 1, y: 2 };
+  const b: any = { x: 3, y: 4 };
+  const c: any = { y: 5, x: 6 };
+  const d: any = { x: 7, y: 8 }; delete d.y; d.y = 8;
+  const e: any = { x: 9, y: 10 }; e.z = 11; delete e.z;
+  console.log(`   {x,y} vs {x,y}                 same map: ${sameMap(a, b)}`);
+  console.log(`   {x,y} vs {y,x}                 same map: ${sameMap(a, c)}`);
+  console.log(`   {x,y} vs delete y then re-add  same map: ${sameMap(a, d)}`);
+  console.log(`   {x,y} vs add z then delete z   same map: ${sameMap(a, e)}`);
+}
+
+// ---------- 2. Inline caches: monomorphic vs megamorphic ----------
+function inlineCaches(): void {
+  console.log(&quot;\n2. Inline caches: one property read, objects of 1, 4 or 16 shapes&quot;);
+  const N = 2_000_000;
+  for (const shapes of [1, 4, 16]) {
+    const objs: any[] = [];
+    for (let i = 0; i &lt; 64; i++) {
+      const o: any = {};
+      o[&quot;k&quot; + (i % shapes)] = 0;          // a different first key per shape
+      o.x = i;
+      objs.push(o);
+    }
+    const getX = new Function(&quot;o&quot;, &quot;return o.x;&quot;) as (o: any) =&gt; number; // fresh IC per run
+    let s = 0;
+    for (let i = 0; i &lt; 200_000; i++) s += getX(objs[i &amp; 63]);           // warm up
+    const t = ms(() =&gt; { for (let i = 0; i &lt; N; i++) s += getX(objs[i &amp; 63]); });
+    const kind = shapes === 1 ? &quot;monomorphic&quot; : shapes &lt;= 4 ? &quot;polymorphic&quot; : &quot;megamorphic&quot;;
+    console.log(`   ${String(shapes).padStart(2)} shape(s), ${kind.padEnd(12)} ${(t / N * 1e6).toFixed(1).padStart(5)} ns per read` + (s &lt; 0 ? &quot;!&quot; : &quot;&quot;));
+  }
+}
+
+// ---------- 3. Elements kinds ----------
+function elementsKinds(): void {
+  console.log(&quot;\n3. Elements kinds: summing 1,000,000 numbers stored four ways&quot;);
+  const n = 1_000_000;
+  const smi: number[] = []; for (let i = 0; i &lt; n; i++) smi.push(i &amp; 1023);
+  const dbl: number[] = smi.slice(); dbl[0] = 0.5;               // PACKED_DOUBLE
+  const holey: number[] = new Array(n); for (let i = 0; i &lt; n; i++) holey[i] = i &amp; 1023; // HOLEY_SMI
+  const mixed: any[] = smi.slice(); mixed[0] = &quot;x&quot;;               // PACKED_ELEMENTS (generic)
+  const sum = (a: any[]) =&gt; { let s = 0; for (let i = 1; i &lt; a.length; i++) s += a[i]; return s; };
+  for (const [name, arr] of [[&quot;PACKED_SMI&quot;, smi], [&quot;PACKED_DOUBLE&quot;, dbl], [&quot;HOLEY_SMI&quot;, holey], [&quot;PACKED_ELEMENTS&quot;, mixed]] as const) {
+    for (let r = 0; r &lt; 5; r++) sum(arr as any[]);
+    const best = Math.min(...[0, 1, 2, 3, 4].map(() =&gt; ms(() =&gt; sum(arr as any[]))));
+    console.log(`   ${name.padEnd(16)} ${best.toFixed(2).padStart(6)} ms`);
+  }
+}
+
+// ---------- 4. Event loop ordering ----------
+async function eventLoop(): Promise&lt;void&gt; {
+  console.log(&quot;\n4. Event loop: order in which queued callbacks run&quot;);
+  const out: string[] = [];
+  await new Promise&lt;void&gt;((done) =&gt; {
+    setTimeout(() =&gt; out.push(&quot;setTimeout 0&quot;), 0);
+    setImmediate(() =&gt; { out.push(&quot;setImmediate&quot;); setTimeout(done, 5); });
+    Promise.resolve().then(() =&gt; out.push(&quot;promise.then&quot;));
+    queueMicrotask(() =&gt; out.push(&quot;queueMicrotask&quot;));
+    process.nextTick(() =&gt; out.push(&quot;process.nextTick&quot;));
+    out.push(&quot;synchronous code&quot;);
+  });
+  console.log(&quot;   inside this ES module (top-level code already runs as a microtask):&quot;);
+  out.forEach((s, i) =&gt; console.log(`     ${i + 1}. ${s}`));
+  const cjs = `const o=[];setTimeout(()=&gt;o.push(&quot;setTimeout 0&quot;),0);setImmediate(()=&gt;{o.push(&quot;setImmediate&quot;);setTimeout(()=&gt;console.log(o.join(&quot;|&quot;)),5)});Promise.resolve().then(()=&gt;o.push(&quot;promise.then&quot;));queueMicrotask(()=&gt;o.push(&quot;queueMicrotask&quot;));process.nextTick(()=&gt;o.push(&quot;process.nextTick&quot;));o.push(&quot;synchronous code&quot;);`;
+  const order = execFileSync(process.execPath, [&quot;-e&quot;, cjs]).toString().trim().split(&quot;|&quot;);
+  console.log(&quot;   same code as a CommonJS script (node -e):&quot;);
+  order.forEach((s, i) =&gt; console.log(`     ${i + 1}. ${s}`));
+}
+
+// ---------- 5. Garbage collection ----------
+async function gc(): Promise&lt;void&gt; {
+  console.log(&quot;\n5. Garbage collection while allocating 2,000,000 short-lived objects&quot;);
+  const kinds: Record&lt;number, string&gt; = { 1: &quot;minor (scavenge)&quot;, 2: &quot;major (mark-compact)&quot;, 4: &quot;incremental&quot;, 8: &quot;weak callbacks&quot; };
+  const seen: Record&lt;string, { n: number; ms: number }&gt; = {};
+  const obs = new PerformanceObserver((list) =&gt; {
+    for (const e of list.getEntries() as any[]) {
+      const k = kinds[e.detail?.kind ?? e.kind] ?? &quot;other&quot;;
+      seen[k] = seen[k] ?? { n: 0, ms: 0 };
+      seen[k].n++; seen[k].ms += e.duration;
+    }
+  });
+  obs.observe({ entryTypes: [&quot;gc&quot;] });
+  let keep = 0;
+  const t = ms(() =&gt; {
+    for (let i = 0; i &lt; 2_000_000; i++) { const o = { a: i, b: [i, i + 1] }; keep += o.b.length; }
+  });
+  await new Promise((r) =&gt; setTimeout(r, 50));
+  obs.disconnect();
+  console.log(`   allocation loop: ${t.toFixed(0)} ms`);
+  for (const [k, v] of Object.entries(seen)) console.log(`   ${k.padEnd(22)} ${String(v.n).padStart(3)} pauses, ${v.ms.toFixed(1)} ms total, ${(v.ms / v.n).toFixed(2)} ms average`);
+}
+
+// ---------- 6. WebAssembly by hand ----------
+const u = (n: number): number[] =&gt; { const b: number[] = []; do { let x = n &amp; 0x7f; n &gt;&gt;&gt;= 7; if (n) x |= 0x80; b.push(x); } while (n); return b; };
+const vec = (items: number[][]): number[] =&gt; [...u(items.length), ...items.flat()];
+const section = (id: number, body: number[]): number[] =&gt; [id, ...u(body.length), ...body];
+const name = (s: string): number[] =&gt; [...u(s.length), ...[...s].map((c) =&gt; c.charCodeAt(0))];
+const I32 = 0x7f;
+
+function buildModule(): Uint8Array {
+  const types = vec([
+    [0x60, 1, I32, 1, I32],          // type 0: (i32) -&gt; i32       fib
+    [0x60, 2, I32, I32, 1, I32],     // type 1: (i32, i32) -&gt; i32  sum
+  ]);
+  const funcs = vec([[0], [1]]);
+  const memory = vec([[0x00, 1]]);  // 1 page = 64 KiB, no maximum
+  const exports = vec([
+    [...name(&quot;fib&quot;), 0x00, 0],
+    [...name(&quot;sum&quot;), 0x00, 1],
+    [...name(&quot;mem&quot;), 0x02, 0],
+  ]);
+  const fib = [0x00,                 // no extra locals
+    0x20, 0, 0x41, 2, 0x48,          // n &lt; 2
+    0x04, I32,                       // if (result i32)
+    0x20, 0,                         //   n
+    0x05,                            // else
+    0x20, 0, 0x41, 1, 0x6b, 0x10, 0, //   fib(n - 1)
+    0x20, 0, 0x41, 2, 0x6b, 0x10, 0, //   fib(n - 2)
+    0x6a,                            //   add
+    0x0b, 0x0b];
+  const sum = [0x01, 2, I32,         // locals: i (2), acc (3)
+    0x02, 0x40, 0x03, 0x40,          // block, loop
+    0x20, 2, 0x20, 1, 0x4f, 0x0d, 1, // if i &gt;= len: break
+    0x20, 3, 0x20, 0, 0x20, 2, 0x41, 4, 0x6c, 0x6a, 0x28, 2, 0, 0x6a, 0x21, 3, // acc += mem[ptr + 4i]
+    0x20, 2, 0x41, 1, 0x6a, 0x21, 2, // i++
+    0x0c, 0, 0x0b, 0x0b,             // continue; end loop; end block
+    0x20, 3, 0x0b];                  // return acc
+  const code = vec([[...u(fib.length), ...fib], [...u(sum.length), ...sum]]);
+  return new Uint8Array([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
+    ...section(1, types), ...section(3, funcs), ...section(5, memory), ...section(7, exports), ...section(10, code)]);
+}
+
+async function wasm(): Promise&lt;void&gt; {
+  console.log(&quot;\n6. WebAssembly module assembled from bytes&quot;);
+  const bytes = buildModule();
+  console.log(`   module size: ${bytes.length} bytes; header ${[...bytes.slice(0, 8)].map((b) =&gt; b.toString(16).padStart(2, &quot;0&quot;)).join(&quot; &quot;)}`);
+  const { instance } = await WebAssembly.instantiate(bytes);
+  const ex = instance.exports as any;
+  const jsFib = (n: number): number =&gt; (n &lt; 2 ? n : jsFib(n - 1) + jsFib(n - 2));
+  console.log(`   wasm fib(25) = ${ex.fib(25)}, JS fib(25) = ${jsFib(25)}`);
+  jsFib(25); ex.fib(25);
+  const tw = Math.min(...[0, 1, 2].map(() =&gt; ms(() =&gt; ex.fib(32))));
+  const tj = Math.min(...[0, 1, 2].map(() =&gt; ms(() =&gt; jsFib(32))));
+  console.log(`   fib(32), 7 million calls: wasm ${tw.toFixed(0)} ms, JS ${tj.toFixed(0)} ms`);
+
+  const mem = new Int32Array(ex.mem.buffer);
+  for (let i = 0; i &lt; 1000; i++) mem[i] = i;                 // JS writes straight into wasm memory
+  console.log(`   linear memory: ${ex.mem.buffer.byteLength} bytes; sum of 0..999 written by JS, read by wasm = ${ex.sum(0, 1000)}`);
+  const N = 200_000;
+  const crossings = ms(() =&gt; { let s = 0; for (let i = 0; i &lt; N; i++) s += ex.fib(1); });
+  console.log(`   200,000 tiny JS-&gt;wasm calls: ${(crossings / N * 1e6).toFixed(0)} ns each`);
+  try { new Int32Array(ex.mem.buffer)[16384] = 1; console.log(&quot;   out-of-bounds typed-array write: silently ignored by JS&quot;); } catch { /* */ }
+  try { ex.sum(65536 - 8, 4); } catch (err) { console.log(`   out-of-bounds wasm load: ${(err as Error).constructor.name}: ${(err as Error).message}`); }
+}
+
+hiddenClasses();
+inlineCaches();
+elementsKinds();
+await eventLoop();
+await gc();
+await wasm();
+</code></pre>
+<p>Output from a real run on Node 22.17:</p>
+<pre><code>1. Hidden classes: objects share a map only if built the same way
+   {x,y} vs {x,y}                 same map: true
+   {x,y} vs {y,x}                 same map: false
+   {x,y} vs delete y then re-add  same map: false
+   {x,y} vs add z then delete z   same map: false
+
+2. Inline caches: one property read, objects of 1, 4 or 16 shapes
+    1 shape(s), monomorphic    1.5 ns per read
+    4 shape(s), polymorphic    4.5 ns per read
+   16 shape(s), megamorphic    7.2 ns per read
+
+3. Elements kinds: summing 1,000,000 numbers stored four ways
+   PACKED_SMI         0.69 ms
+   PACKED_DOUBLE      0.70 ms
+   HOLEY_SMI          1.11 ms
+   PACKED_ELEMENTS    0.85 ms
+
+4. Event loop: order in which queued callbacks run
+   inside this ES module (top-level code already runs as a microtask):
+     1. synchronous code
+     2. promise.then
+     3. queueMicrotask
+     4. process.nextTick
+     5. setImmediate
+     6. setTimeout 0
+   same code as a CommonJS script (node -e):
+     1. synchronous code
+     2. process.nextTick
+     3. promise.then
+     4. queueMicrotask
+     5. setImmediate
+     6. setTimeout 0
+
+5. Garbage collection while allocating 2,000,000 short-lived objects
+   allocation loop: 12 ms
+   minor (scavenge)        12 pauses, 1.0 ms total, 0.08 ms average
+
+6. WebAssembly module assembled from bytes
+   module size: 130 bytes; header 00 61 73 6d 01 00 00 00
+   wasm fib(25) = 75025, JS fib(25) = 75025
+   fib(32), 7 million calls: wasm 11 ms, JS 11 ms
+   linear memory: 65536 bytes; sum of 0..999 written by JS, read by wasm = 499500
+   200,000 tiny JS-&gt;wasm calls: 6 ns each
+   out-of-bounds typed-array write: silently ignored by JS
+   out-of-bounds wasm load: RuntimeError: memory access out of bounds
+</code></pre>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"setTimeout(fn, 0) runs immediately after the current line."</strong> It runs after the stack empties and all microtasks drain, and no sooner than the next timer phase.</li>
+<li><strong>"async functions run on another thread."</strong> They run on the same thread; await only splits the function into microtask continuations.</li>
+<li><strong>"Node is single-threaded."</strong> Your JavaScript is; libuv has a thread pool (4 threads by default, UV_THREADPOOL_SIZE) for file I/O, DNS lookups, crypto and zlib, plus V8's own GC and compiler threads.</li>
+<li><strong>"process.nextTick always runs before promises."</strong> True in CommonJS; not in ES modules at top level, as the run shows.</li>
+<li><strong>"WebAssembly is always faster than JavaScript."</strong> Not for JIT-friendly JS; the measured fib was a tie. Gains come from predictable numeric work and SIMD.</li>
+<li><strong>"Wasm can manipulate the DOM."</strong> Only through imported JS functions.</li>
+<li><strong>"delete is a cheap way to remove a field."</strong> It usually turns the object into a slow dictionary-mode object.</li>
+<li><strong>"const makes objects immutable."</strong> It only prevents rebinding; use Object.freeze (shallow) for immutability.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Catch a deopt.</strong> Write a hot function that sums o.x over objects, run it with <span class="mono">node --trace-opt --trace-deopt</span>, then feed it an object with a different property order halfway through and find the "wrong map" deopt in the log.</li>
+<li><strong>Blocked server.</strong> Build an HTTP server with one endpoint that runs a 200 ms CPU loop. Load test with autocannon and record p99 for a second, trivial endpoint. Move the loop to worker_threads and measure again.</li>
+<li><strong>Extend the Wasm module.</strong> Add an exported function that doubles every i32 in memory in place (a loop with i32.store), then compare it with a JS loop over an Int32Array at 1 million elements. Explain the result.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>v8.dev blog: "Launching Ignition and TurboFan" (2017), "Sparkplug" (2021), "Maglev" (2023), "Fast properties in V8", "Elements kinds in V8", "Trash talk: the Orinoco garbage collector", "Pointer compression in V8", "Liftoff".</li>
+<li>Node.js docs: "The Node.js Event Loop, Timers, and process.nextTick()" and "Don't Block the Event Loop".</li>
+<li>HTML Living Standard, "Event loops" section; Jake Archibald, "Tasks, microtasks, queues and schedules".</li>
+<li>Haas et al., "Bringing the Web up to Speed with WebAssembly" (PLDI 2017); the WebAssembly Core Specification.</li>
+<li>Lin Clark's illustrated series on WebAssembly and JIT compilers (Mozilla Hacks).</li>
+<li>Figma engineering, "WebAssembly cut Figma's load time by 3x" (2017); Cloudflare, "Details of the Cloudflare outage on July 2, 2019".</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("src").textContent);$("cp").textContent="Copied";}catch(e){$("cp").textContent="Select and copy";}setTimeout(()=>{$("cp").textContent="Copy";},1500);});
+
+// Each scenario: code lines, and frames [line, stack, micro, macro, out, note]
+const SC=[
+{n:"Promise vs setTimeout",c:["console.log('A');","setTimeout(() => console.log('B'), 0);","Promise.resolve().then(() => console.log('C'));","console.log('D');"],f:[
+[0,["main","log A"],[],[],["A"],"Synchronous code runs first, line by line."],
+[1,["main"],[],["timer → log B"],["A"],"setTimeout hands the callback to the timer system; it will become a macrotask."],
+[2,["main"],["then → log C"],["timer → log B"],["A"],"The promise is already resolved, so its reaction goes straight to the microtask queue."],
+[3,["main","log D"],["then → log C"],["timer → log B"],["A","D"],"Still synchronous."],
+[-1,["then → log C"],[],["timer → log B"],["A","D","C"],"Stack empty: drain ALL microtasks before any macrotask."],
+[-1,["timer → log B"],[],[],["A","D","C","B"],"Only now does the event loop take the next macrotask. Output A D C B."]]},
+{n:"async / await",c:["async function f() {","  console.log('1');","  await null;","  console.log('3');","}","f();","console.log('2');"],f:[
+[5,["main","f"],[],[],[],"Calling an async function runs its body synchronously until the first await."],
+[1,["main","f","log 1"],[],[],["1"],"Prints 1."],
+[2,["main"],["f resumes after await"],[],["1"],"await suspends f and queues its continuation as a microtask, then returns to the caller."],
+[6,["main","log 2"],["f resumes after await"],[],["1","2"],"The caller keeps running: prints 2."],
+[3,["f (resumed)","log 3"],[],[],["1","2","3"],"Stack empty, microtask runs: f continues and prints 3."]]},
+{n:"Microtasks queued by microtasks",c:["setTimeout(() => console.log('timer'), 0);","Promise.resolve()","  .then(() => console.log('p1'))","  .then(() => console.log('p2'));","queueMicrotask(() => console.log('q'));"],f:[
+[0,["main"],[],["timer"],[],"Timer callback scheduled as a macrotask."],
+[2,["main"],["p1"],["timer"],[],"First then is queued; the second is attached but waits for p1's promise."],
+[4,["main"],["p1","q"],["timer"],[],"queueMicrotask adds q behind p1."],
+[-1,["p1"],["q","p2"],["timer"],["p1"],"Running p1 resolves its promise, which queues p2 at the back of the microtask queue."],
+[-1,["q"],["p2"],["timer"],["p1","q"],"q was queued before p2, so it runs first."],
+[-1,["p2"],[],["timer"],["p1","q","p2"],"The queue drains completely, including newly added work. Endless chains here would starve the timer."],
+[-1,["timer"],[],[],["p1","q","p2","timer"],"Finally the macrotask."]]},
+{n:"Node: nextTick vs promise (CommonJS)",c:["setTimeout(() => log('timeout'), 0);","setImmediate(() => log('immediate'));","Promise.resolve().then(() => log('promise'));","process.nextTick(() => log('nextTick'));","log('sync');"],f:[
+[0,["main"],[],["timers: timeout"],[],"Timer phase callback."],
+[1,["main"],[],["timers: timeout","check: immediate"],[],"Check-phase callback."],
+[2,["main"],["promise"],["timers: timeout","check: immediate"],[],"Promise microtask."],
+[3,["main"],["nextTick (own queue, first)","promise"],["timers: timeout","check: immediate"],[],"nextTick has its own queue, drained before promise microtasks in CommonJS."],
+[4,["main","log sync"],["nextTick (own queue, first)","promise"],["timers: timeout","check: immediate"],["sync"],"Synchronous log."],
+[-1,["nextTick"],["promise"],["timers: timeout","check: immediate"],["sync","nextTick"],"nextTick queue first."],
+[-1,["promise"],[],["timers: timeout","check: immediate"],["sync","nextTick","promise"],"Then promises. In an ES module these two swap."],
+[-1,["immediate"],[],["timers: timeout"],["sync","nextTick","promise","immediate"],"timeout vs immediate from the main script depends on loop start timing; this run (see code output) gave immediate first."],
+[-1,["timeout"],[],[],["sync","nextTick","promise","immediate","timeout"],"Done."]]}
+];
+$("sc").innerHTML=SC.map((s,i)=>'<option value="'+i+'">'+s.n+'</option>').join("");
+let fi=-1,timer=null;
+const esc=t=>String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;");
+const chips=(a,hot)=>a.map((x,i)=>'<i class="'+(hot&&i===a.length-1?"hot":"")+'">'+esc(x)+'</i>').join("")||'<i style="opacity:.4">empty</i>';
+function show(){const s=SC[+$("sc").value],f=fi<0?[-2,[],[],[],[],"Press Step. Predict the next line of output before each step."]:s.f[fi];
+ $("code").innerHTML=s.c.map((l,i)=>'<span class="'+(i===f[0]?"on":"")+'">'+esc(l)+'</span>').join("");
+ $("qS").innerHTML=chips(f[1],true);$("qM").innerHTML=chips(f[2]);$("qT").innerHTML=chips(f[3]);$("qO").innerHTML=chips(f[4],true);$("sN").textContent=f[5];}
+function stop(){if(timer){clearInterval(timer);timer=null;$("play").textContent="Run all";}}
+const last=()=>SC[+$("sc").value].f.length-1;
+$("step").addEventListener("click",()=>{stop();if(fi<last()){fi++;show();}});
+$("back").addEventListener("click",()=>{stop();if(fi>-1){fi--;show();}});
+$("play").addEventListener("click",()=>{if(timer){stop();return;}if(fi>=last())fi=-1;const rm=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;if(rm){fi=last();show();return;}$("play").textContent="Pause";timer=setInterval(()=>{if(fi<last()){fi++;show();}else stop();},900);});
+$("sc").addEventListener("input",()=>{stop();fi=-1;show();});
+show();
+
+{const B=[["Source",20,90,"var(--paper)"],["Parser + AST",130,90,"var(--paper)"],["Ignition bytecode",260,90,"var(--or-soft)"],["Sparkplug",420,30,"var(--paper)"],["Maglev",420,90,"var(--paper)"],["TurboFan",420,150,"var(--paper)"]];let h="";
+ B.forEach(([t,x,y,f])=>{h+='<rect x="'+x+'" y="'+y+'" width="'+(t.length>12?140:110)+'" height="36" rx="8" fill="'+f+'" stroke="var(--rule)"/><text x="'+(x+(t.length>12?70:55))+'" y="'+(y+23)+'" text-anchor="middle">'+t+'</text>';});
+ h+='<path d="M130 108 L130 108 M240 108 L260 108 M400 108 L420 48 M400 108 L420 108 M400 108 L420 168 M110 108 L130 108" stroke="var(--ink)" fill="none"/>';
+ h+='<text x="545" y="52" fill="var(--mute)">baseline: no analysis</text><text x="545" y="112" fill="var(--mute)">mid-tier: fast optimising</text><text x="545" y="172" fill="var(--mute)">top tier: speculative</text>';
+ h+='<path d="M420 186 Q 330 205 330 128" stroke="var(--or)" stroke-dasharray="5 4" fill="none"/><text x="240" y="204" fill="var(--or)">deoptimise on failed guard</text>';
+ $("pipesvg").innerHTML=h;}
+
+const IC=[["1 shape (monomorphic)",1.5],["4 shapes (polymorphic)",4.5],["16 shapes (megamorphic)",7.2]];
+$("ic").innerHTML=IC.map(([l,v])=>'<li><span>'+l+'</span><span><div class="b" style="width:'+(v/7.2*100).toFixed(1)+'%"></div></span><span class="v">'+v+' ns</span></li>').join("");
+
+const G=[
+["Junior","What is the event loop, in one paragraph?","JavaScript runs on one call stack. When the stack is empty, the runtime drains the microtask queue (promise reactions, await continuations, queueMicrotask), then takes the next macrotask (timer, I/O callback, message, UI event), runs it to completion, and repeats. Browsers may render between tasks."],
+["Junior","Order of: log A; setTimeout B; Promise.then C; log D?","A, D, C, B. Synchronous first, then all microtasks, then the timer macrotask."],
+["Junior","What does await actually do?","It evaluates the operand, wraps it in a promise, suspends the async function and returns control to the caller. When the promise settles, the rest of the function is queued as a microtask. Same thread, no parallelism."],
+["Mid","Is Node.js single-threaded?","Your JavaScript runs on one thread per isolate. libuv uses a thread pool (default 4) for file system, DNS lookup, crypto and zlib; network I/O uses OS async primitives (epoll, kqueue, IOCP). V8 also uses background threads for GC and compilation. worker_threads give you more JS threads."],
+["Mid","process.nextTick vs setImmediate vs setTimeout 0.","nextTick runs right after the current operation, before promise microtasks in CommonJS (after them at the top level of an ES module). setImmediate runs in the check phase after I/O polling. setTimeout 0 runs in the timers phase, at least 1 ms later. From the main script, timeout vs immediate order is not guaranteed; inside an I/O callback, immediate runs first."],
+["Mid","What are hidden classes and why do they matter?","V8 assigns each object a map describing its properties and their offsets. Objects created the same way share maps, so property access compiles to a fixed-offset load guarded by a map check. Different property orders or deletes create different maps and slow down access sites."],
+["Mid","Monomorphic, polymorphic, megamorphic inline caches?","An access site that has seen one map is monomorphic: one compare and a load. Two to four maps is polymorphic: a short chain of checks. More is megamorphic: a generic lookup through a global cache. Measured here: 1.5 ns, 4.5 ns and 7.2 ns per read."],
+["Mid","What is a deoptimisation?","Optimised code was compiled under assumptions (types, maps, no holes, in-bounds). When a guard fails at run time, V8 reconstructs the interpreter frame from the optimised one and continues in bytecode. Frequent deopts waste compile time and run slower code."],
+["Senior","Describe V8's execution tiers.","Ignition interprets bytecode and collects type feedback. Sparkplug compiles bytecode to machine code without optimisation. Maglev is a fast optimising SSA compiler using feedback. TurboFan is the top tier: inlining, escape analysis, bounds-check elimination, speculative typing. Functions move up as they get hot and down on deopt."],
+["Senior","Explain V8's garbage collector.","Generational. Young generation collected by a parallel scavenger (copying survivors between semi-spaces); survivors of two scavenges are promoted. Old generation uses mark-compact with concurrent and incremental marking, parallel compaction and lazy sweeping to keep main-thread pauses short."],
+["Senior","How do you find a memory leak in a Node service?","Watch RSS and heapUsed over time; take heap snapshots at intervals under steady load and compare retained sizes by constructor; look for growing arrays, maps, closures capturing large scopes, event listeners never removed, unbounded caches. Use --inspect with Chrome DevTools or heapdump, and --trace-gc for GC behaviour."],
+["Senior","When is WebAssembly the right choice?","Porting existing C, C++ or Rust libraries (codecs, image processing, SQLite, physics), predictable numeric hot loops and SIMD, 64-bit integer maths, and sandboxing untrusted plugins with fast start. Not for DOM-heavy UI or small functions that copy large data across the boundary."],
+["Senior","How does Wasm stay memory-safe while running at near-native speed?","Linear memory is a separate buffer; every load and store is bounds-checked, usually for free via guard pages on 64-bit hosts. Control flow is structured (no arbitrary jumps), the call stack is not addressable, functions are type-checked at validation, and the module only reaches the outside through imports."],
+["Staff","A Node API's p99 jumps from 40 ms to 900 ms under load while p50 is stable. How do you investigate?","Suspect event-loop blocking or GC. Measure event-loop delay (perf_hooks.monitorEventLoopDelay), correlate with GC traces, take a CPU profile under load (--cpu-prof or 0x flame graph) and look for long synchronous frames: JSON on big payloads, sync crypto or fs, regex backtracking, large sorts. Fix with streaming, worker threads, pagination, caching, or moving work off the request path."],
+["Staff","Why did browsers restrict SharedArrayBuffer after 2018?","Spectre made high-resolution timers a way to read memory through speculative execution side channels, and SharedArrayBuffer with a spinning worker is a high-resolution timer. Browsers disabled it, then re-enabled it only for cross-origin isolated pages (COOP + COEP) alongside site isolation."],
+["Staff","How do edge platforms use V8 isolates and Wasm instead of containers?","Cloudflare Workers runs many tenants in isolates inside one process: startup is about 5 ms and memory overhead a few MB, versus hundreds of ms and much more memory for containers. Wasm adds language-neutral sandboxing. Trade-offs: CPU time limits, no native threads, smaller ecosystem, and isolate-level side-channel risks they mitigate with process isolation for suspicious tenants."],
+["Staff","How would you design a plugin system that runs untrusted customer code?","Wasm with a WASI or component-model interface: deny by default, explicit imports for capabilities, fuel or epoch-based CPU limits, memory limits per instance, instance-per-request or pooled instances, and strict input/output size caps. Alternatives: V8 isolates (JS only), containers or microVMs (Firecracker) for heavier isolation at higher start cost."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["Which runs first after synchronous code finishes?",["setTimeout 0","Promise.then","setImmediate","requestAnimationFrame"],1,"Microtasks drain before any macrotask."],
+["An await continuation is a…",["Macrotask","Microtask","Worker thread","Render step"],1,"It resumes via the microtask queue."],
+["libuv's default thread pool size is…",["1","4","16","Number of cores"],1,"UV_THREADPOOL_SIZE defaults to 4."],
+["Objects {x, y} and {y, x} in V8…",["Share a map","Have different maps","Are both dictionaries","Are identical"],1,"Property order defines the transition path."],
+["A property access site that saw 10 shapes is…",["Monomorphic","Polymorphic","Megamorphic","Deoptimised"],2,"More than four maps."],
+["Which V8 tier interprets bytecode?",["TurboFan","Maglev","Ignition","Liftoff"],2,"Ignition is the interpreter."],
+["Liftoff is…",["V8's JS parser","Wasm baseline compiler","A GC","A Node module loader"],1,"Single-pass Wasm compiler; TurboFan tiers up later."],
+["new Array(1000) then filling it gives an array that is…",["PACKED_SMI","HOLEY","Typed","Frozen"],1,"It starts holey and stays holey."],
+["Wasm accesses the DOM…",["Directly","Through imported JS functions","Through linear memory","Never in any way"],1,"Only via imports."],
+["An out-of-bounds Wasm memory load…",["Returns 0","Reads JS heap","Traps with RuntimeError","Grows memory"],2,"Bounds checks trap."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let sc=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)sc++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=sc+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
