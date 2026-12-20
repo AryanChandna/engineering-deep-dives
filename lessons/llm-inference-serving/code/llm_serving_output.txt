@@ -1,0 +1,41 @@
+1. KV cache size (fp16)
+   Llama-3-8B      128 KiB/token   8k context:  1.00 GiB per sequence   (without GQA:   512 KiB/token)
+   Llama-3-70B     320 KiB/token   8k context:  2.50 GiB per sequence   (without GQA:  2560 KiB/token)
+
+2. Decode roofline: every token must stream all weights from HBM
+   Llama-3-8B   fp16: weights   15.0 GiB   batch-1 ceiling  A100 80GB    125 tok/s   H100 SXM    209 tok/s
+   Llama-3-8B   int8: weights    7.5 GiB   batch-1 ceiling  A100 80GB    249 tok/s   H100 SXM    417 tok/s
+   Llama-3-8B   int4: weights    3.7 GiB   batch-1 ceiling  A100 80GB    498 tok/s   H100 SXM    834 tok/s
+   Llama-3-70B  fp16: weights  131.5 GiB   batch-1 ceiling  A100 80GB     14 tok/s   H100 SXM     24 tok/s
+   Llama-3-70B  int8: weights   65.8 GiB   batch-1 ceiling  A100 80GB     28 tok/s   H100 SXM     47 tok/s
+   Llama-3-70B  int4: weights   32.9 GiB   batch-1 ceiling  A100 80GB     57 tok/s   H100 SXM     95 tok/s
+   Llama-3-8B fp16 on H100, 1k-token contexts: bytes read per step = weights + batch x KV
+     batch   1:   4.8 ms/step ->     207 tok/s total,  207 tok/s per user
+     batch   8:   5.1 ms/step ->    1564 tok/s total,  196 tok/s per user
+     batch  32:   6.1 ms/step ->    5267 tok/s total,  165 tok/s per user
+     batch 128:   9.9 ms/step ->   12900 tok/s total,  101 tok/s per user
+
+3. Static vs continuous batching (1,000 requests, output 20-1,000 tokens)
+   static          432 tok/s   mean latency  205.7 s   p99  413.4 s
+   continuous     1500 tok/s   mean latency   43.0 s   p99   87.1 s
+
+4. KV memory: reserve max length per request vs paged 16-token blocks
+   mean sequence 899 tokens, max allowed 8,192
+   contiguous max-length reservation:   40 concurrent sequences, 11.0% of reserved KV memory holds tokens
+   paged, 16-token blocks:             361 concurrent sequences, 99.2% utilisation (waste only in each last block)
+
+5. Speculative decoding: draft k tokens, verify in one target pass
+   accept 0.6, k=2: 1.96 tokens per target pass (theory 1.96), speedup about 1.78x
+   accept 0.6, k=4: 2.30 tokens per target pass (theory 2.31), speedup about 1.92x
+   accept 0.6, k=8: 2.49 tokens per target pass (theory 2.47), speedup about 1.78x
+   accept 0.8, k=2: 2.44 tokens per target pass (theory 2.44), speedup about 2.22x
+   accept 0.8, k=4: 3.34 tokens per target pass (theory 3.36), speedup about 2.78x
+   accept 0.8, k=8: 4.33 tokens per target pass (theory 4.33), speedup about 3.09x
+   accept 0.9, k=2: 2.71 tokens per target pass (theory 2.71), speedup about 2.46x
+   accept 0.9, k=4: 4.09 tokens per target pass (theory 4.10), speedup about 3.41x
+   accept 0.9, k=8: 6.15 tokens per target pass (theory 6.13), speedup about 4.39x
+
+6. Weight quantization: symmetric int8 / int4, 256x1024 layer
+   int8, one scale per row   50% of fp16 size, output relative error  1.62%  (rows without outliers  0.72%, rows with an outlier  7.34%)
+   int4, one scale per row   25% of fp16 size, output relative error 18.81%  (rows without outliers 14.02%, rows with an outlier 64.39%)
+   int4, groups of 128       25% of fp16 size, output relative error 12.48%  (rows without outliers 11.10%, rows with an outlier 30.69%)

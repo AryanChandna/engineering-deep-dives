@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LLM inference serving</title>
+<meta name="claude:search" content="An in-depth engineering lesson on serving large language models: prefill and decode, the KV cache, the memory-bandwidth roofline, continuous batching, PagedAttention in vLLM, speculative decoding, quantization and parallelism. It opens with a calculator for throughput, per-user speed and GPU memory by model, precision, GPUs, batch and context, then diagrams, runnable Python with real output, interview questions with hidden answers and a scored quiz.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: every token is one full read of the weights; serving is sharing that read
+   PICTURE: a throughput and GPU-memory calculator with a memory bar
+   COLOUR and TYPE: aluminium ground, black ink, one orange for KV cache; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; tables and diagrams scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.ctl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px;align-items:end}
+select{font:16px "Geist",sans-serif;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:10px}
+.sum div{border:1px solid var(--rule);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.sum span{display:block;font-size:13px;color:var(--mute)}
+.sum strong{font:600 1.3rem "Geist Mono",monospace;white-space:nowrap}
+.sum .hot strong{color:var(--or)}
+.mem{display:flex;height:34px;border-radius:8px;overflow:hidden;border:1px solid var(--rule);margin-top:12px;background:var(--bg)}
+.mem div{height:100%;display:flex;align-items:center;padding:0 8px;font-size:13px;white-space:nowrap;overflow:hidden}
+.rows{list-style:none;padding:0;margin:14px 0}
+.rows li{display:grid;grid-template-columns:11em minmax(0,1fr) 6em;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--rule);max-width:none;font-size:15px}
+.rows .b{height:12px;background:var(--or);border-radius:3px;min-width:2px}
+.rows .v{text-align:right;font-family:"Geist Mono",monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · AI/ML systems · 19 Dec 2026</div>
+<h1>LLM inference serving: batching, paged attention, speculative decoding, quantization</h1>
+<p class="lede">Generating a token means reading every weight of the model from GPU memory once. On an H100 that caps an 8B model at about 209 tokens per second for one user, however fast the maths units are. Serving is the art of sharing that one read across many users without running out of memory for their caches. Change the model, precision, batch and context below and watch where the limit moves.</p>
+</header>
+
+<section class="hero" aria-label="Decode throughput and memory calculator">
+<div class="ctl2">
+<label for="mdl">Model<select id="mdl"><option value="8">Llama-3-8B</option><option value="70">Llama-3-70B</option></select></label>
+<label for="prec">Weights<select id="prec"><option value="2">fp16 / bf16</option><option value="1">int8</option><option value="0.5">int4</option></select></label>
+<label for="gpu">GPUs<select id="gpu"><option value="1">1 × H100 80GB</option><option value="2">2 × H100 (tensor parallel)</option><option value="4">4 × H100 (tensor parallel)</option><option value="8">8 × H100 (tensor parallel)</option></select></label>
+<label for="bs">Concurrent sequences: <span id="bsV">32</span><input type="range" id="bs" min="0" max="9" value="5"></label>
+<label for="ctx">Tokens per sequence: <span id="ctxV">2,048</span><input type="range" id="ctx" min="0" max="5" value="2"></label>
+</div>
+<div class="mem" id="memb" aria-label="GPU memory split"></div>
+<div class="sum">
+<div class="hot"><span>Total throughput</span><strong id="oT">-</strong></div>
+<div><span>Per user</span><strong id="oU">-</strong></div>
+<div><span>Step time</span><strong id="oS">-</strong></div>
+<div><span>Max sequences that fit</span><strong id="oM">-</strong></div>
+</div>
+<p id="oN" style="font-size:14px;color:var(--mute);margin:10px 0 0"></p>
+<p style="font-size:13px;color:var(--mute);margin:4px 0 0">Bandwidth-bound model: step time = bytes read (weights + KV of every sequence) / 3.35 TB/s per GPU, 10% headroom for activations. Real servers reach roughly 60-80% of this ceiling.</p>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#phases">Prefill and decode</a><a href="#kv">KV cache</a><a href="#batch">Batching</a><a href="#paged">Paged attention</a><a href="#spec">Speculative decoding</a><a href="#quant">Quantization</a><a href="#par">Parallelism</a><a href="#fail">Failure modes</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>GPU time is the largest cost of any LLM product, and latency is what users feel. The same model on the same GPU can serve 200 tokens per second or 13,000 depending on how the server batches requests and manages memory. Every technique in this lesson attacks one of three limits:</p>
+<ul>
+<li><strong>Memory bandwidth.</strong> Decoding one token reads all weights and that sequence's KV cache. At batch 1 the GPU's arithmetic units mostly idle. Fix: batch many sequences so one weight read serves all of them; shrink weights (quantization); get more tokens per weight read (speculative decoding).</li>
+<li><strong>Memory capacity.</strong> Each active sequence holds a KV cache that grows with every token. Capacity decides how many sequences you can batch. Fix: paged allocation, GQA, KV quantization, prefix sharing, offloading.</li>
+<li><strong>Compute.</strong> Prefill (reading the prompt) is matrix-matrix work and is compute-bound. Fix: chunked prefill, FlashAttention, disaggregating prefill and decode.</li>
+</ul>
+<p>Metrics to use in any discussion: <strong>TTFT</strong> (time to first token, dominated by queueing and prefill), <strong>TPOT</strong> or ITL (time per output token, dominated by decode step time), throughput in tokens per second per GPU, and goodput (requests per second that meet both latency SLOs).</p>
+
+<h2 id="phases">Deep mechanics 1: prefill and decode</h2>
+<figure class="fig"><svg viewBox="0 0 760 170" role="img" aria-label="Prefill processes the whole prompt in parallel; decode generates one token per step reading all weights each time">
+<g font-size="13" fill="var(--ink)" id="phsvg"></g></svg><figcaption>Prefill is one big parallel pass. Decode is a loop of small passes, each limited by how fast weights stream from memory.</figcaption></figure>
+<p><strong>Prefill</strong> runs the whole prompt through the model at once: for a 2,000-token prompt every weight is used 2,000 times per read, so it is compute-bound (an 8B model needs about 2 × 8×10⁹ × 2,000 ≈ 32 TFLOPs, about 40 ms at a realistic 800 TFLOP/s). It writes K and V for every prompt token into the cache. <strong>Decode</strong> then produces one token per step. Each step reads every weight once to do only about 2 FLOPs per weight per sequence; the H100's ratio of compute to bandwidth is about 295 FLOPs per byte, so at small batch the GPU is more than 99% idle on maths.</p>
+<p>Roofline numbers from the code: Llama-3-8B in fp16 is 15 GiB of weights, so one H100 at 3.35 TB/s tops out at about 209 tokens per second per sequence; int4 raises that ceiling to 834. Llama-3-70B in fp16 (131.5 GiB) needs at least two GPUs and gets only about 24 tokens per second of ceiling per GPU-worth of bandwidth.</p>
+
+<h2 id="kv">Deep mechanics 2: the KV cache</h2>
+<p>Attention at step t needs the keys and values of all previous tokens. Recomputing them would make each step cost O(t); caching them makes each step O(1) in new work but O(t) in memory reads. Size per token:</p>
+<div class="math">KV bytes per token = 2 (K and V) × layers × KV heads × head dim × bytes per value</div>
+<p>Llama-3-8B: 2 × 32 × 8 × 128 × 2 = 128 KiB per token, so an 8,192-token sequence holds 1 GiB. Llama-3-70B: 320 KiB per token, 2.5 GiB per 8k sequence. <strong>Grouped-query attention</strong> is why these are affordable: both models have 8 KV heads shared by 32 or 64 query heads; full multi-head attention would need 4× and 8× more (512 KiB and 2.5 MiB per token). Multi-query attention (one KV head) and DeepSeek's multi-head latent attention compress further.</p>
+<p>The consequence: on an 80 GB GPU holding an 8B model, roughly 40-60 GB is left for KV, about 300-450 sequences of 1k tokens, or 40-60 sequences of 8k. Long context is a capacity problem before it is a speed problem.</p>
+
+<h2 id="batch">Deep mechanics 3: batching</h2>
+<p>Because a decode step reads the weights once whatever the batch size, batching is nearly free throughput until KV reads start to dominate. From the code, Llama-3-8B fp16 on one H100 with 1k-token contexts:</p>
+<ul class="rows" id="bt"></ul>
+<p><strong>Static batching</strong> forms a batch and runs it until the longest request finishes; short requests sit idle in their slots and new arrivals wait. <strong>Continuous (iteration-level) batching</strong>, introduced by Orca (OSDI 2022), re-forms the batch every decode step: finished sequences leave, queued ones join immediately. In the simulation with 1,000 requests of 20 to 1,000 output tokens, continuous batching delivered 1,500 tokens per second against 432 for static, and cut mean latency from 206 s to 43 s at the same arrival rate.</p>
+<p><strong>Chunked prefill</strong> (Sarathi-Serve, 2024) splits long prompts into chunks mixed into decode steps, so a 30k-token prompt does not stall every other user's next token. <strong>Prefill/decode disaggregation</strong> (DistServe, Splitwise, 2024) runs the two phases on different GPU pools and ships the KV cache between them, so each pool can be tuned for TTFT or TPOT.</p>
+
+<h2 id="paged">Deep mechanics 4: PagedAttention and vLLM</h2>
+<figure class="fig"><svg viewBox="0 0 760 200" role="img" aria-label="Logical KV blocks of two sequences mapped through block tables to scattered physical blocks">
+<g font-size="13" fill="var(--ink)" id="pgsvg"></g></svg><figcaption>Like virtual memory: each sequence sees contiguous logical blocks; a block table maps them to any free physical block.</figcaption></figure>
+<p>Before vLLM, servers reserved a contiguous KV region per request sized for its maximum length. Most of it was never used. The vLLM paper (Kwon et al., SOSP 2023) measured only 20-38% of KV memory holding real tokens in existing systems. <strong>PagedAttention</strong> stores KV in fixed-size blocks (16 tokens by default) allocated on demand and tracked per sequence in a block table, exactly like OS paging. The attention kernel gathers blocks through the table.</p>
+<p>In the simulation (mean length 899 tokens, max 8,192, 40 GiB of KV space), reserving the maximum fits 40 concurrent sequences at 11% utilisation; paging fits 361 at 99.2%, a 9× larger batch and therefore roughly that much more decode throughput. The paper reported 2-4× throughput over the previous best systems.</p>
+<p>Paging also enables <strong>sharing</strong>: parallel samples and beam search share prompt blocks with copy-on-write, and <strong>prefix caching</strong> (vLLM automatic prefix caching, SGLang's RadixAttention) reuses KV blocks for identical prompt prefixes such as a long system prompt across requests, skipping their prefill entirely. When memory runs out, the scheduler preempts sequences and either swaps their blocks to CPU memory or recomputes them later.</p>
+
+<h2 id="spec">Deep mechanics 5: speculative decoding</h2>
+<p>A small draft model (or extra heads such as Medusa or EAGLE, or n-gram lookup in the prompt) proposes k tokens cheaply. The large target model then scores all k in one forward pass, which costs about the same as one decode step because decode is bandwidth-bound. A rejection-sampling rule (Leviathan et al. and Chen et al., 2023) accepts each draft token with probability min(1, p_target / p_draft), so the output distribution is <strong>exactly</strong> the target model's: no quality loss. On the first rejection it samples a corrected token and discards the rest.</p>
+<div class="math">expected tokens per target pass = (1 − α^(k+1)) / (1 − α),   α = per-token acceptance rate</div>
+<p>The simulation matches the formula: at α = 0.8 and k = 4, 3.34 tokens per target pass, about 2.8× faster once the draft's cost (5% of a target step each) is paid. Larger k only helps at high acceptance; at α = 0.6, k = 8 is slower than k = 4. Acceptance depends on how predictable the text is (code and structured output accept well) and drops at high temperature. Speculation helps most at small batch; at large batch the GPU is no longer bandwidth-starved, so the extra verification work starts to cost real compute.</p>
+
+<h2 id="quant">Deep mechanics 6: quantization</h2>
+<p>Fewer bytes per weight means fewer bytes to stream per token and more room for KV. Common schemes:</p>
+<div class="tbl"><table class="stack">
+<thead><tr><th>Scheme</th><th>What is quantized</th><th>Typical quality impact</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>FP8 (E4M3)</td><td>Weights and activations</td><td>Near lossless</td><td>H100 tensor cores run FP8 at 2× bf16 FLOPs</td></tr>
+<tr><td>INT8 weight-only / LLM.int8()</td><td>Weights</td><td>Small</td><td>LLM.int8 keeps outlier features in fp16</td></tr>
+<tr><td>SmoothQuant W8A8</td><td>Weights and activations</td><td>Small</td><td>Moves activation outliers into weights with a per-channel scale</td></tr>
+<tr><td>GPTQ / AWQ int4</td><td>Weights, groups of 128</td><td>Small to moderate</td><td>GPTQ uses second-order error correction; AWQ protects salient channels</td></tr>
+<tr><td>KV cache FP8 / int8</td><td>Keys and values</td><td>Small</td><td>Doubles sequences that fit</td></tr>
+</tbody></table></div>
+<p>The run shows why grouping and outlier handling matter. Per-row symmetric int8 gives 1.6% output error; per-row int4 gives 18.8% because one scale must cover the whole row's range; int4 with groups of 128 drops it to 12.5%. Rows containing a single large outlier weight are far worse in every scheme (7.3% at int8, 64% at per-row int4), which is exactly the outlier problem LLM.int8(), SmoothQuant and AWQ were designed around. Real int4 methods also calibrate on data instead of rounding to nearest, which recovers most of the remaining loss; always measure task quality, not just perplexity.</p>
+
+<h2 id="par">Deep mechanics 7: parallelism and the serving stack</h2>
+<ul>
+<li><strong>Tensor parallelism</strong> splits each layer's matrices across GPUs in one node (NVLink, about 900 GB/s on H100), with an all-reduce per layer. It adds bandwidth and memory, so it lowers per-token latency.</li>
+<li><strong>Pipeline parallelism</strong> places layers on different GPUs or nodes; it raises capacity but adds per-stage latency and needs micro-batches to avoid bubbles.</li>
+<li><strong>Expert parallelism</strong> for mixture-of-experts models (Mixtral, DeepSeek-V3) spreads experts across GPUs; only the routed experts' weights are read per token, which is why MoE models decode faster than their total parameter count suggests.</li>
+<li><strong>Engines:</strong> vLLM, SGLang, TensorRT-LLM, Hugging Face TGI, llama.cpp (CPU and Apple silicon, GGUF quantization). Kernels: FlashAttention (tiled attention that never materialises the full attention matrix), FlashInfer, CUDA graphs to remove launch overhead at small batch.</li>
+<li><strong>Above the engine:</strong> a router with prefix-aware and load-aware placement, per-tenant rate limits, request priorities, autoscaling on queue depth and KV utilisation, and streaming responses over SSE.</li>
+</ul>
+
+<h2 id="fail">Trade-offs, failure modes and public incidents</h2>
+<ul>
+<li><strong>Throughput versus latency.</strong> Bigger batches raise tokens per GPU but lower tokens per user (207 → 101 tok/s per user from batch 1 to 128 in the model). Set batch limits from the TPOT SLO, not from memory alone.</li>
+<li><strong>KV exhaustion under long contexts</strong> causes preemption storms: sequences are evicted, recomputed, evicted again, and throughput collapses. Cap max tokens, admit requests based on projected KV, and watch preemption counts.</li>
+<li><strong>Head-of-line blocking</strong> from huge prompts without chunked prefill: everyone's next token waits behind one 100k-token prefill.</li>
+<li><strong>Silent quality regressions</strong> from aggressive quantization, which often show up only on maths, code or long-context tasks. Evaluate on your own task suite before and after.</li>
+<li><strong>Non-determinism:</strong> batch composition changes floating-point reduction order, so the same prompt at temperature 0 can produce different outputs under different load.</li>
+<li><strong>Public incidents:</strong> OpenAI's March 2023 ChatGPT outage exposed other users' chat titles and some payment details through a bug in the redis-py client's connection handling, a reminder that caching layers around models need the same isolation rigour as databases. Anthropic's September 2025 postmortem described three infrastructure bugs (including a misrouting of requests to servers configured for a different context window and a TPU compiler issue affecting token selection) that degraded output quality for weeks before being found, which is why production serving needs continuous quality evals, not just uptime checks.</li>
+</ul>
+
+<h2 id="code">Runnable code</h2>
+<p>Pure Python, standard library only, seeded for reproducibility. It computes KV sizes from real Llama 3 configs, the bandwidth roofline for decode, simulates static versus continuous batching and contiguous versus paged KV allocation, checks the speculative-decoding formula by Monte Carlo, and quantizes a layer to int8 and int4. Save as <span class="mono">llm_serving.py</span> and run <span class="mono">python3 llm_serving.py</span> (under a second).</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;LLM inference serving, from first principles.
+
+KV-cache arithmetic, the memory-bandwidth roofline for decoding, static vs
+continuous batching, contiguous vs paged KV allocation, speculative decoding,
+and int8/int4 weight quantization. Pure standard library; every simulation is
+seeded so the numbers are reproducible. Run: python3 llm_serving.py (a few seconds)
+&quot;&quot;&quot;
+import math
+import random
+import statistics
+
+GIB = 1024 ** 3
+
+# Public architecture numbers (Meta Llama 3 model cards / configs)
+MODELS = {
+    &quot;Llama-3-8B&quot;:  dict(params=8.03e9, layers=32, kv_heads=8, head_dim=128),
+    &quot;Llama-3-70B&quot;: dict(params=70.6e9, layers=80, kv_heads=8, head_dim=128),
+}
+
+
+def kv_bytes_per_token(m, dtype_bytes=2):
+    # K and V, per layer, per KV head, per head dim
+    return 2 * m[&quot;layers&quot;] * m[&quot;kv_heads&quot;] * m[&quot;head_dim&quot;] * dtype_bytes
+
+
+def section1():
+    print(&quot;1. KV cache size (fp16)&quot;)
+    for name, m in MODELS.items():
+        per_tok = kv_bytes_per_token(m)
+        mha = per_tok * 4 if name.endswith(&quot;8B&quot;) else per_tok * 8   # 32 or 64 query heads without GQA
+        print(f&quot;   {name:&lt;12} {per_tok / 1024:6.0f} KiB/token   8k context: {per_tok * 8192 / GIB:5.2f} GiB per sequence&quot;
+              f&quot;   (without GQA: {mha / 1024:5.0f} KiB/token)&quot;)
+
+
+def section2():
+    print(&quot;\n2. Decode roofline: every token must stream all weights from HBM&quot;)
+    gpus = {&quot;A100 80GB&quot;: 2.0e12, &quot;H100 SXM&quot;: 3.35e12}
+    for name, m in MODELS.items():
+        for bits, label in ((16, &quot;fp16&quot;), (8, &quot;int8&quot;), (4, &quot;int4&quot;)):
+            wbytes = m[&quot;params&quot;] * bits / 8
+            row = &quot;   &quot;.join(f&quot;{g} {bw / wbytes:6.0f} tok/s&quot; for g, bw in gpus.items())
+            print(f&quot;   {name:&lt;12} {label}: weights {wbytes / GIB:6.1f} GiB   batch-1 ceiling  {row}&quot;)
+    m = MODELS[&quot;Llama-3-8B&quot;]
+    w, kv = m[&quot;params&quot;] * 2, kv_bytes_per_token(m)
+    print(&quot;   Llama-3-8B fp16 on H100, 1k-token contexts: bytes read per step = weights + batch x KV&quot;)
+    for b in (1, 8, 32, 128):
+        step = (w + b * 1024 * kv) / 3.35e12
+        print(f&quot;     batch {b:&gt;3}: {step * 1e3:5.1f} ms/step -&gt; {b / step:7.0f} tok/s total, {1 / step:4.0f} tok/s per user&quot;)
+
+
+def simulate_batching(policy, reqs, max_batch=32, base_ms=12.0, per_seq_ms=0.25):
+    &quot;&quot;&quot;Decode-step cost = base + per_seq * batch (memory-bound). Returns throughput and latency.&quot;&quot;&quot;
+    queue, active, t, done, lat = list(reqs), [], 0.0, 0, []
+    queue.sort(key=lambda r: r[&quot;arrive&quot;])
+    while queue or active:
+        if policy == &quot;continuous&quot; or not active:
+            while queue and len(active) &lt; max_batch and queue[0][&quot;arrive&quot;] &lt;= t:
+                active.append(dict(queue.pop(0)))
+        if not active:
+            t = queue[0][&quot;arrive&quot;]
+            continue
+        t += base_ms + per_seq_ms * len(active)
+        for r in active:
+            r[&quot;left&quot;] -= 1
+        for r in [r for r in active if r[&quot;left&quot;] == 0]:
+            lat.append(t - r[&quot;arrive&quot;])
+            done += r[&quot;out&quot;]
+        if policy == &quot;continuous&quot;:
+            active = [r for r in active if r[&quot;left&quot;] &gt; 0]
+        elif all(r[&quot;left&quot;] &lt;= 0 for r in active):          # static: wait for the longest
+            active = []
+        else:
+            for r in active:
+                r[&quot;left&quot;] = max(r[&quot;left&quot;], 0) if r[&quot;left&quot;] &gt; 0 else -10**9  # finished slots stay idle
+    return done / (t / 1000), statistics.mean(lat), sorted(lat)[int(0.99 * len(lat))]
+
+
+def section3():
+    print(&quot;\n3. Static vs continuous batching (1,000 requests, output 20-1,000 tokens)&quot;)
+    rng = random.Random(1)
+    reqs, t = [], 0.0
+    for _ in range(1000):
+        t += rng.expovariate(1 / 40)               # one request every 40 ms on average
+        out = int(min(1000, 20 + rng.expovariate(1 / 180)))
+        reqs.append(dict(arrive=t, out=out, left=out))
+    for policy in (&quot;static&quot;, &quot;continuous&quot;):
+        thr, mean, p99 = simulate_batching(policy, reqs)
+        print(f&quot;   {policy:&lt;11} {thr:7.0f} tok/s   mean latency {mean / 1000:6.1f} s   p99 {p99 / 1000:6.1f} s&quot;)
+
+
+def section4():
+    print(&quot;\n4. KV memory: reserve max length per request vs paged 16-token blocks&quot;)
+    m = MODELS[&quot;Llama-3-8B&quot;]
+    budget = 40 * GIB                                  # KV space left on an 80 GB GPU after weights
+    per_tok = kv_bytes_per_token(m)
+    rng = random.Random(2)
+    lengths = [min(8192, int(200 + rng.expovariate(1 / 700))) for _ in range(5000)]
+    used = sum(lengths) / len(lengths)
+    contiguous = budget // (8192 * per_tok)
+    block = 16
+    paged_tokens = sum(math.ceil(n / block) * block for n in lengths) / len(lengths)
+    paged = budget // (paged_tokens * per_tok)
+    print(f&quot;   mean sequence {used:.0f} tokens, max allowed 8,192&quot;)
+    print(f&quot;   contiguous max-length reservation: {contiguous:4.0f} concurrent sequences, {used / 8192 * 100:4.1f}% of reserved KV memory holds tokens&quot;)
+    print(f&quot;   paged, 16-token blocks:            {paged:4.0f} concurrent sequences, {used / paged_tokens * 100:4.1f}% utilisation (waste only in each last block)&quot;)
+
+
+def section5():
+    print(&quot;\n5. Speculative decoding: draft k tokens, verify in one target pass&quot;)
+    rng = random.Random(3)
+    for alpha in (0.6, 0.8, 0.9):
+        for k in (2, 4, 8):
+            theory = (1 - alpha ** (k + 1)) / (1 - alpha)
+            sims = []
+            for _ in range(20000):
+                n = 0
+                while n &lt; k and rng.random() &lt; alpha:
+                    n += 1
+                sims.append(n + 1)                      # accepted drafts + 1 token from the target
+            emp = statistics.mean(sims)
+            c = 0.05                                    # draft step costs 5% of a target step
+            speed = emp / (1 + k * c)
+            print(f&quot;   accept {alpha:.1f}, k={k}: {emp:4.2f} tokens per target pass (theory {theory:4.2f}), speedup about {speed:4.2f}x&quot;)
+
+
+def quantize(row, bits):
+    qmax = 2 ** (bits - 1) - 1
+    scale = max(abs(x) for x in row) / qmax or 1.0
+    return [max(-qmax - 1, min(qmax, round(x / scale))) * scale for x in row]
+
+
+def quantize_grouped(row, bits, g=128):
+    out = []
+    for i in range(0, len(row), g):
+        out += quantize(row[i:i + g], bits)
+    return out
+
+
+def section6():
+    print(&quot;\n6. Weight quantization: symmetric int8 / int4, 256x1024 layer&quot;)
+    rng = random.Random(4)
+    rows, cols = 256, 1024
+    W = [[rng.gauss(0, 0.02) for _ in range(cols)] for _ in range(rows)]
+    for r in range(0, rows, 32):                        # a few outlier weights, as in real LLMs
+        W[r][rng.randrange(cols)] = 0.6
+    x = [rng.gauss(0, 1) for _ in range(cols)]
+    ref = [sum(w * v for w, v in zip(row, x)) for row in W]
+    for bits, grp in ((8, None), (4, None), (4, 128)):
+        Q = [quantize(row, bits) if grp is None else quantize_grouped(row, bits, grp) for row in W]
+        out = [sum(w * v for w, v in zip(row, x)) for row in Q]
+        err = math.sqrt(sum((a - b) ** 2 for a, b in zip(ref, out)) / sum(a * a for a in ref))
+        clean = [i for i in range(rows) if i % 32]
+        err_clean = math.sqrt(sum((ref[i] - out[i]) ** 2 for i in clean) / sum(ref[i] ** 2 for i in clean))
+        out_rows = [i for i in range(rows) if i % 32 == 0]
+        err_out = math.sqrt(sum((ref[i] - out[i]) ** 2 for i in out_rows) / sum(ref[i] ** 2 for i in out_rows))
+        label = f&quot;int{bits}&quot; + (f&quot;, groups of {grp}&quot; if grp else &quot;, one scale per row&quot;)
+        print(f&quot;   {label:&lt;24} {bits / 16 * 100:3.0f}% of fp16 size, output relative error {err * 100:5.2f}%&quot;
+              f&quot;  (rows without outliers {err_clean * 100:5.2f}%, rows with an outlier {err_out * 100:5.2f}%)&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    section1()
+    section2()
+    section3()
+    section4()
+    section5()
+    section6()
+</code></pre>
+<p>Output from a real run:</p>
+<pre><code>1. KV cache size (fp16)
+   Llama-3-8B      128 KiB/token   8k context:  1.00 GiB per sequence   (without GQA:   512 KiB/token)
+   Llama-3-70B     320 KiB/token   8k context:  2.50 GiB per sequence   (without GQA:  2560 KiB/token)
+
+2. Decode roofline: every token must stream all weights from HBM
+   Llama-3-8B   fp16: weights   15.0 GiB   batch-1 ceiling  A100 80GB    125 tok/s   H100 SXM    209 tok/s
+   Llama-3-8B   int8: weights    7.5 GiB   batch-1 ceiling  A100 80GB    249 tok/s   H100 SXM    417 tok/s
+   Llama-3-8B   int4: weights    3.7 GiB   batch-1 ceiling  A100 80GB    498 tok/s   H100 SXM    834 tok/s
+   Llama-3-70B  fp16: weights  131.5 GiB   batch-1 ceiling  A100 80GB     14 tok/s   H100 SXM     24 tok/s
+   Llama-3-70B  int8: weights   65.8 GiB   batch-1 ceiling  A100 80GB     28 tok/s   H100 SXM     47 tok/s
+   Llama-3-70B  int4: weights   32.9 GiB   batch-1 ceiling  A100 80GB     57 tok/s   H100 SXM     95 tok/s
+   Llama-3-8B fp16 on H100, 1k-token contexts: bytes read per step = weights + batch x KV
+     batch   1:   4.8 ms/step -&gt;     207 tok/s total,  207 tok/s per user
+     batch   8:   5.1 ms/step -&gt;    1564 tok/s total,  196 tok/s per user
+     batch  32:   6.1 ms/step -&gt;    5267 tok/s total,  165 tok/s per user
+     batch 128:   9.9 ms/step -&gt;   12900 tok/s total,  101 tok/s per user
+
+3. Static vs continuous batching (1,000 requests, output 20-1,000 tokens)
+   static          432 tok/s   mean latency  205.7 s   p99  413.4 s
+   continuous     1500 tok/s   mean latency   43.0 s   p99   87.1 s
+
+4. KV memory: reserve max length per request vs paged 16-token blocks
+   mean sequence 899 tokens, max allowed 8,192
+   contiguous max-length reservation:   40 concurrent sequences, 11.0% of reserved KV memory holds tokens
+   paged, 16-token blocks:             361 concurrent sequences, 99.2% utilisation (waste only in each last block)
+
+5. Speculative decoding: draft k tokens, verify in one target pass
+   accept 0.6, k=2: 1.96 tokens per target pass (theory 1.96), speedup about 1.78x
+   accept 0.6, k=4: 2.30 tokens per target pass (theory 2.31), speedup about 1.92x
+   accept 0.6, k=8: 2.49 tokens per target pass (theory 2.47), speedup about 1.78x
+   accept 0.8, k=2: 2.44 tokens per target pass (theory 2.44), speedup about 2.22x
+   accept 0.8, k=4: 3.34 tokens per target pass (theory 3.36), speedup about 2.78x
+   accept 0.8, k=8: 4.33 tokens per target pass (theory 4.33), speedup about 3.09x
+   accept 0.9, k=2: 2.71 tokens per target pass (theory 2.71), speedup about 2.46x
+   accept 0.9, k=4: 4.09 tokens per target pass (theory 4.10), speedup about 3.41x
+   accept 0.9, k=8: 6.15 tokens per target pass (theory 6.13), speedup about 4.39x
+
+6. Weight quantization: symmetric int8 / int4, 256x1024 layer
+   int8, one scale per row   50% of fp16 size, output relative error  1.62%  (rows without outliers  0.72%, rows with an outlier  7.34%)
+   int4, one scale per row   25% of fp16 size, output relative error 18.81%  (rows without outliers 14.02%, rows with an outlier 64.39%)
+   int4, groups of 128       25% of fp16 size, output relative error 12.48%  (rows without outliers 11.10%, rows with an outlier 30.69%)
+</code></pre>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Decode is compute-bound, so a faster GPU in FLOPs helps."</strong> At small batch it is bandwidth-bound; HBM bandwidth and bytes per weight decide speed.</li>
+<li><strong>"Speculative decoding trades quality for speed."</strong> With the rejection-sampling rule the output distribution is exactly the target model's.</li>
+<li><strong>"Bigger batches are always better."</strong> They raise throughput and lower per-user speed, and they need KV memory.</li>
+<li><strong>"PagedAttention makes attention faster."</strong> Its main win is memory utilisation, which allows larger batches; the kernel itself is about as fast.</li>
+<li><strong>"Quantization only saves memory."</strong> For decode it also speeds generation proportionally, because fewer bytes are streamed per token.</li>
+<li><strong>"The KV cache stores attention scores."</strong> It stores keys and values per layer; scores are recomputed each step.</li>
+<li><strong>Forgetting GQA</strong> when sizing KV: using query heads instead of KV heads overestimates by 4-8×.</li>
+<li><strong>Judging a quantized model by perplexity alone.</strong> Task evals catch regressions perplexity misses.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Measure the roofline.</strong> Serve a 7-8B model with vLLM on one GPU, sweep concurrency 1, 8, 32, 128 with a fixed prompt and output length, and plot total and per-user tokens per second against the model in the calculator above. Report the efficiency ratio.</li>
+<li><strong>Prefix caching.</strong> Send 200 requests sharing a 3,000-token system prompt with and without automatic prefix caching; compare TTFT p50 and p99 and explain the difference with the KV block math.</li>
+<li><strong>Quantization eval.</strong> Compare bf16, FP8 and an AWQ int4 build of the same model on 100 task examples from your domain (exact match or a rubric), plus throughput at batch 32. Write a one-paragraph recommendation with numbers.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Kwon et al., "Efficient Memory Management for Large Language Model Serving with PagedAttention" (SOSP 2023), and the vLLM docs.</li>
+<li>Yu et al., "Orca: A Distributed Serving System for Transformer-Based Generative Models" (OSDI 2022).</li>
+<li>Leviathan, Kalman and Matias, "Fast Inference from Transformers via Speculative Decoding" (ICML 2023); Chen et al., "Accelerating LLM Decoding with Speculative Sampling" (2023); EAGLE and Medusa papers.</li>
+<li>Dao et al., FlashAttention 1, 2 and 3.</li>
+<li>Dettmers et al., "LLM.int8()" (2022); Frantar et al., "GPTQ" (2022); Xiao et al., "SmoothQuant" (2022); Lin et al., "AWQ" (2023).</li>
+<li>Agrawal et al., "Sarathi-Serve" (OSDI 2024); Zhong et al., "DistServe" (OSDI 2024); Zheng et al., "SGLang" (2023).</li>
+<li>Ainslie et al., "GQA: Training Generalized Multi-Query Transformer Models" (2023).</li>
+<li>Pope et al., "Efficiently Scaling Transformer Inference" (MLSys 2023): the reference for inference arithmetic.</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("src").textContent);$("cp").textContent="Copied";}catch(e){$("cp").textContent="Select and copy";}setTimeout(()=>{$("cp").textContent="Copy";},1500);});
+
+const M={8:{p:8.03e9,kv:131072},70:{p:70.6e9,kv:327680}},BS=[1,2,4,8,16,32,64,128,256,512],CX=[512,1024,2048,4096,8192,32768],GB=1e9,BW=3.35e12,CAP=80e9;
+const fmt=n=>n>=1e4?Math.round(n).toLocaleString("en-US"):n>=100?Math.round(n).toString():n.toFixed(1);
+function calc(){
+ const m=M[$("mdl").value],bpw=+$("prec").value,g=+$("gpu").value,b=BS[+$("bs").value],c=CX[+$("ctx").value];
+ $("bsV").textContent=b;$("ctxV").textContent=c.toLocaleString("en-US");
+ const w=m.p*bpw,mem=CAP*g,usable=mem*0.9,kvAvail=usable-w,kvPer=m.kv*c,maxSeq=Math.max(0,Math.floor(kvAvail/kvPer));
+ const fits=w<usable&&b<=maxSeq,eb=Math.max(1,Math.min(b,maxSeq)),step=(w+eb*kvPer)/(BW*g),tot=eb/step,per=1/step;
+ $("oT").textContent=w>=usable?"-":fmt(tot)+" tok/s";$("oU").textContent=w>=usable?"-":fmt(per)+" tok/s";$("oS").textContent=w>=usable?"-":(step*1000).toFixed(1)+" ms";$("oM").textContent=w>=usable?"0":maxSeq.toLocaleString("en-US");
+ const kvUse=Math.min(b,maxSeq)*kvPer,pct=v=>Math.max(0,Math.min(100,v/mem*100));
+ $("memb").innerHTML='<div style="width:'+pct(w)+'%;background:var(--ink);color:var(--bg)">weights '+(w/GB).toFixed(0)+' GB</div><div style="width:'+pct(kvUse)+'%;background:var(--or);color:#fff">KV '+(kvUse/GB).toFixed(0)+' GB</div><div style="flex:1;color:var(--mute)">free</div>';
+ $("oN").textContent=w>=usable?"The weights alone do not fit: add GPUs or quantize.":!fits?"Only "+maxSeq+" sequences of this length fit in KV memory, so figures are for "+maxSeq+"; the rest would queue or be preempted. Shorter contexts, KV quantization or more GPUs raise the limit.":eb*kvPer>w?"KV reads now exceed weight reads: each extra sequence costs almost a full step. Batching gains are flattening.":"Weights dominate each step, so adding sequences is nearly free throughput.";}
+["mdl","prec","gpu","bs","ctx"].forEach(id=>$(id).addEventListener("input",calc));calc();
+
+{let h="";h+='<text x="20" y="22" fill="var(--mute)">Prefill: whole prompt, one parallel pass</text>';for(let i=0;i<12;i++)h+='<rect x="'+(20+i*26)+'" y="34" width="22" height="30" rx="4" fill="var(--code)" stroke="var(--rule)"/>';
+ h+='<rect x="20" y="70" width="306" height="10" rx="3" fill="var(--ink)"/><text x="340" y="80" fill="var(--mute)">compute-bound, writes KV for all prompt tokens</text>';
+ h+='<text x="20" y="112" fill="var(--mute)">Decode: one token per step, each step re-reads all weights</text>';for(let i=0;i<8;i++){h+='<rect x="'+(20+i*90)+'" y="124" width="22" height="30" rx="4" fill="var(--or)"/><rect x="'+(46+i*90)+'" y="134" width="56" height="10" rx="3" fill="var(--ink)" opacity=".35"/>';}
+ h+='<text x="20" y="168" fill="var(--mute)">orange = new token, grey bar = full weight read from HBM</text>';$("phsvg").innerHTML=h;}
+
+{let h="";const C=["var(--or)","var(--ink)"];h+='<text x="20" y="20" fill="var(--mute)">Logical blocks</text><text x="470" y="20" fill="var(--mute)">Physical KV blocks in GPU memory</text>';
+ [[0,[5,1,9]],[1,[3,7]]].forEach(([s,map])=>{map.forEach((p,i)=>{const x=20+i*70,y=36+s*70;h+='<rect x="'+x+'" y="'+y+'" width="60" height="36" rx="6" fill="var(--paper)" stroke="'+C[s]+'" stroke-width="2"/><text x="'+(x+30)+'" y="'+(y+23)+'" text-anchor="middle">seq'+(s+1)+' b'+i+'</text>';
+  const px=470+(p%4)*68,py=36+Math.floor(p/4)*50;h+='<path d="M'+(x+60)+' '+(y+18)+' C 360 '+(y+18)+', 380 '+(py+18)+', '+px+' '+(py+18)+'" fill="none" stroke="'+C[s]+'" stroke-width="1.5" opacity=".7"/>';});});
+ for(let p=0;p<12;p++){const px=470+(p%4)*68,py=36+Math.floor(p/4)*50,own=[5,1,9].includes(p)?0:[3,7].includes(p)?1:-1;h+='<rect x="'+px+'" y="'+py+'" width="60" height="36" rx="6" fill="'+(own<0?"var(--code)":own?"var(--paper)":"var(--or-soft)")+'" stroke="var(--rule)"/><text x="'+(px+30)+'" y="'+(py+23)+'" text-anchor="middle" fill="var(--mute)">'+p+'</text>';}
+ h+='<text x="20" y="190" fill="var(--mute)">16 tokens per block; only the last block of each sequence can be partly empty</text>';$("pgsvg").innerHTML=h;}
+
+const BT=[["batch 1",207,207],["batch 8",1564,196],["batch 32",5267,165],["batch 128",12900,101]];
+$("bt").innerHTML='<li><strong>Batch</strong><span style="font-size:13px;color:var(--mute)">total tokens/s (orange) and per-user tokens/s (grey)</span><span class="v">total</span></li>'+BT.map(([l,t,u])=>'<li><span>'+l+'</span><span><div class="b" style="width:'+(t/12900*100).toFixed(1)+'%"></div><div class="b" style="width:'+(u/207*100*0.3).toFixed(1)+'%;background:var(--mute);margin-top:3px"></div></span><span class="v">'+t.toLocaleString("en-US")+'</span></li>').join("");
+
+const G=[
+["Junior","Why does an LLM generate tokens one at a time, and what is the KV cache?","Each token depends on all previous tokens (autoregressive). The KV cache stores each layer's key and value vectors for past tokens so a new step only computes the new token's K, V and attention over the cache, instead of reprocessing the whole sequence."],
+["Junior","What are TTFT and TPOT, and what drives each?","Time to first token: queueing plus prefill of the prompt (compute-bound, grows with prompt length). Time per output token: one decode step (bandwidth-bound, grows with model bytes and with batch KV reads)."],
+["Junior","How big is the KV cache for Llama-3-8B per token?","2 × 32 layers × 8 KV heads × 128 dims × 2 bytes = 128 KiB in fp16, so 1 GiB per 8k-token sequence."],
+["Mid","Why is decode memory-bandwidth-bound?","Each step multiplies a few activation vectors by every weight matrix: about 2 FLOPs per weight per sequence, while the whole weight matrix must be read from HBM. H100 offers about 295 FLOPs per byte of bandwidth, so at small batch the maths units wait on memory."],
+["Mid","Static vs continuous batching?","Static runs a fixed batch until its longest request ends, wasting slots and delaying new arrivals. Continuous batching (Orca) schedules at every iteration: finished sequences leave and waiting ones join, keeping the batch full. In the simulation: 1,500 vs 432 tokens/s and 43 s vs 206 s mean latency."],
+["Mid","What problem does PagedAttention solve?","KV fragmentation and over-reservation. Allocating fixed 16-token blocks on demand with a per-sequence block table removes the need to reserve max length, so waste is under one block per sequence. More sequences fit, so batches are larger and throughput rises 2-4×."],
+["Mid","How does GQA reduce serving cost?","Several query heads share one KV head, so the KV cache shrinks by the group factor (4× for Llama-3-8B, 8× for 70B) with little quality loss. Smaller KV means more concurrent sequences and fewer bytes read per step."],
+["Mid","Explain speculative decoding and why it is lossless.","A cheap drafter proposes k tokens; the target verifies all k in one pass. Each draft token is accepted with probability min(1, p/q) and on rejection a token is resampled from the normalised (p − q)+ distribution, which makes outputs distributed exactly as the target. Expected tokens per pass = (1 − α^(k+1))/(1 − α)."],
+["Senior","When does speculative decoding stop helping?","At large batch the GPU is closer to compute-bound, so verifying k extra tokens per sequence costs real compute; with low acceptance (creative, high-temperature text) few drafts survive; and a slow or poorly aligned draft model eats the gain. It shines for low-batch, latency-sensitive, predictable outputs like code."],
+["Senior","Compare GPTQ, AWQ and SmoothQuant.","GPTQ quantizes weights layer by layer using approximate second-order information to compensate rounding error. AWQ finds salient weight channels from activation statistics and scales them to protect them before int4 rounding. SmoothQuant migrates activation outliers into weights with per-channel scaling so both weights and activations can be int8 (W8A8) and use int8 tensor cores."],
+["Senior","What is prefix caching and when does it pay off?","Reusing KV blocks for identical prompt prefixes across requests (system prompts, few-shot examples, multi-turn history, agent tool definitions). It skips prefill for the shared part, cutting TTFT and compute. Requires block-aligned hashing of prefixes (vLLM) or a radix tree (SGLang) and an eviction policy."],
+["Senior","Why chunked prefill?","A long prompt's prefill occupies the GPU for hundreds of milliseconds, stalling all decoding sequences (TPOT spikes). Splitting it into chunks and co-scheduling with decode steps bounds the stall and keeps the GPU busy with both compute-bound and memory-bound work."],
+["Staff","Size a deployment: Llama-3-70B, 2k-token conversations, 50 tokens/s per user, 1,000 concurrent users.","fp16 weights 131.5 GB need at least 2 H100; KV 320 KiB/token × 2k = 640 MiB per user, 640 GB for 1,000 users, about 8 more GPUs of KV alone. Per-user 50 tok/s means step ≤ 20 ms; with TP8 per replica bandwidth is 26.8 TB/s and each step reads weights plus batch KV. Work out batch per replica from the step budget (here roughly 150-200 users), giving several TP8 replicas; then cut it with FP8 weights and KV, prefix caching, and measure real efficiency (60-80% of roofline)."],
+["Staff","How would you design multi-tenant LLM serving with SLOs?","Router with prefix- and load-aware placement; per-tenant token budgets and priorities; admission control based on projected KV usage; separate pools or disaggregated prefill/decode for long-prompt tenants; autoscale on queue depth, KV utilisation and TTFT/TPOT percentiles; continuous quality evals per model build; strict isolation of caches and logs between tenants."],
+["Staff","Disaggregated prefill and decode: why and what does it cost?","Prefill is compute-bound and bursty; decode is bandwidth-bound and steady. Running them on separate GPU pools lets each be sized and batched for its own SLO and removes interference. Cost: transferring the KV cache (hundreds of MB per long request) over NVLink or RDMA, more scheduling complexity, and lower utilisation if traffic shape shifts."],
+["Staff","How do MoE models change serving?","Only routed experts run per token (for example 37B active of 671B in DeepSeek-V3), so per-token compute and weight reads are lower, but all experts must sit in memory. Serving needs expert parallelism across many GPUs, all-to-all communication, load balancing across experts, and large batches so each expert sees enough tokens to be efficient."],
+["Staff","What would you monitor in production?","TTFT and TPOT p50/p95/p99 per model and tenant, queue depth, batch size, KV cache utilisation and preemption/eviction counts, prefix cache hit rate, tokens per second per GPU, GPU memory and SM utilisation, error and timeout rates, output length distribution, and continuous quality evals on a fixed set to catch silent regressions after any build or config change."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["At batch 1, decode speed is mainly limited by…",["Tensor core FLOPs","HBM bandwidth","PCIe","CPU tokenizer"],1,"Every weight is read once per token."],
+["Llama-3-8B fp16 KV cache per token is about…",["16 KiB","128 KiB","1 MiB","8 MiB"],1,"2 × 32 × 8 × 128 × 2 bytes."],
+["Continuous batching schedules at the level of…",["Requests","Iterations (decode steps)","Epochs","GPUs"],1,"Orca's iteration-level scheduling."],
+["PagedAttention's default block holds…",["1 token","16 tokens","512 tokens","A whole sequence"],1,"16 tokens per block in vLLM."],
+["With acceptance 0.8 and k = 4, tokens per target pass ≈",["1.8","2.4","3.4","5"],2,"(1 − 0.8⁵)/(1 − 0.8) ≈ 3.36."],
+["Speculative decoding with rejection sampling changes outputs…",["Slightly","Not at all in distribution","Only at temperature 0","Randomly"],1,"It is exact."],
+["Int4 group quantization (g = 128) beats per-row int4 because…",["It uses more bits","Each group gets its own scale","It skips outliers","It is fp8"],1,"Smaller range per scale."],
+["Which phase is compute-bound?",["Decode","Prefill","Detokenisation","Sampling"],1,"Many tokens reuse each weight read."],
+["GQA reduces…",["Weight size","KV cache size","Vocabulary","Context length"],1,"Fewer KV heads."],
+["Chunked prefill mainly protects…",["TTFT of the long request","TPOT of other users","Model accuracy","Memory"],1,"Decode steps keep running."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let sc=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)sc++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=sc+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
