@@ -36,6 +36,7 @@ Browse the lessons at **https://aryanchandna.github.io/engineering-deep-dives/**
 | 13 | [Arrays and hashing, two pointers, sliding window](lessons/arrays-hashing-two-pointers-sliding-window/index.html): hash table internals and hash flooding, prefix sums with a hash map, opposite-end and fast/slow pointers, variable and fixed windows, the at-most-K trick, 25 classic problems mapped | DSA | [`arrays_ptrs.py`](lessons/arrays-hashing-two-pointers-sliding-window/code/arrays_ptrs.py) (stdlib) |
 | 14 | [WebAssembly, V8 and the JavaScript runtime model](lessons/v8-webassembly-javascript-runtime/index.html): event loop tasks and microtasks, Node phases and nextTick, Ignition/Sparkplug/Maglev/TurboFan, hidden classes and inline caches, elements kinds, Orinoco GC, Wasm binary format and linear memory | Runtimes | [`v8_wasm.ts`](lessons/v8-webassembly-javascript-runtime/code/v8_wasm.ts) (Node 22.6+) |
 | 15 | [LLM inference serving](lessons/llm-inference-serving/index.html): prefill vs decode, KV cache sizing and GQA, the bandwidth roofline, continuous batching, PagedAttention, prefix caching, speculative decoding, int8/int4/FP8 quantization, parallelism | AI/ML | [`llm_serving.py`](lessons/llm-inference-serving/code/llm_serving.py) (stdlib) |
+| 16 | [Backpropagation and optimizers](lessons/backpropagation-optimizers/index.html): reverse-mode autodiff, backward cost and memory, SGD, momentum, Adam/AdamW, warmup and cosine schedules, Xavier/He initialisation | AI/ML | [`backprop.py`](lessons/backpropagation-optimizers/code/backprop.py) (stdlib) |
 
 New lessons are added regularly. See [ROADMAP.md](ROADMAP.md) for what's coming.
 
@@ -60,6 +61,7 @@ python3 lessons/binary-search-monotonic-stack-queue/code/bs_mono.py
 python3 lessons/arrays-hashing-two-pointers-sliding-window/code/arrays_ptrs.py
 node --allow-natives-syntax --experimental-strip-types lessons/v8-webassembly-javascript-runtime/code/v8_wasm.ts
 python3 lessons/llm-inference-serving/code/llm_serving.py
+python3 lessons/backpropagation-optimizers/code/backprop.py
 ```
 
 ## Contributing

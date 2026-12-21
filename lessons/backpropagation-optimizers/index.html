@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Backpropagation and optimizers</title>
+<meta name="claude:search" content="An in-depth lesson on backpropagation and optimizers from first principles: reverse-mode autodiff, the cost of backward passes, SGD, momentum, Adam and AdamW, learning-rate warmup and cosine schedules, and Xavier and He initialisation. It opens with an interactive optimizer race on a narrow valley, then diagrams, runnable Python with real output, interview questions with hidden answers and a scored quiz.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: backprop is the chain rule run backwards; the optimizer decides what to do with it
+   PICTURE: three optimizers racing down one narrow valley
+   COLOUR and TYPE: aluminium ground, black ink, one orange for Adam and gradients; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; tables and diagrams scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.ctl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px;align-items:end}
+.leg{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;margin-top:8px}
+.leg span::before{content:"";display:inline-block;width:12px;height:3px;margin-right:6px;vertical-align:middle;background:currentColor}
+#plot{width:100%;height:auto;display:block;background:var(--bg);border-radius:8px;border:1px solid var(--rule)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · AI/ML · 21 Dec 2026</div>
+<h1>Backpropagation and optimizers from first principles</h1>
+<p class="lede">Backprop is just the chain rule applied in reverse order over a computation graph, so one backward pass costs about as much as two forward passes whatever the number of parameters. Optimizers decide what to do with that gradient. Below, three optimizers descend the same narrow valley: drag the learning rate and watch plain SGD zig-zag or blow up while momentum and Adam cope.</p>
+</header>
+
+<section class="hero" aria-label="Optimizer race on a narrow valley">
+<div class="ctl2">
+<label for="lr">Learning rate: <span id="lrV">0.020</span><input type="range" id="lr" min="0" max="20" value="8"></label>
+<label for="st">Steps: <span id="stV">60</span><input type="range" id="st" min="10" max="200" value="60"></label>
+<label for="cond">Valley steepness ratio: <span id="cV">25</span><input type="range" id="cond" min="1" max="100" value="25"></label>
+</div>
+<svg id="plot" viewBox="0 0 640 300" role="img" aria-label="Contours of f(x,y) = x squared plus k times y squared with three optimizer paths"></svg>
+<div class="leg"><span style="color:var(--mute)">SGD</span><span style="color:var(--ink)">SGD + momentum 0.9</span><span style="color:var(--or)">Adam</span></div>
+<p id="res" style="font-family:'Geist Mono',monospace;font-size:14px;margin:8px 0 0"></p>
+<p style="font-size:13px;color:var(--mute);margin:4px 0 0">f(x, y) = x² + k·y², start (−4, 1.5). SGD is stable only while lr &lt; 1/k on the steep axis; Adam rescales each coordinate by its gradient size, so steepness matters much less.</p>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#ad">Autodiff</a><a href="#bp">Backprop costs</a><a href="#opt">Optimizers</a><a href="#lrs">LR schedules</a><a href="#init">Initialization</a><a href="#fail">Failure modes</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>Every neural network, from a 2-layer classifier to a 400B-parameter LLM, is trained the same way: compute a scalar loss, get the gradient of that loss with respect to every parameter, take a step. Three ideas carry all of it:</p>
+<ul>
+<li><strong>The model is a graph of simple operations</strong> (add, multiply, matmul, tanh, softmax). Each knows its local derivative.</li>
+<li><strong>Reverse-mode differentiation</strong> walks that graph backwards from the loss, multiplying local derivatives (the chain rule) and summing where paths merge. One backward pass yields all gradients.</li>
+<li><strong>The optimizer</strong> turns noisy minibatch gradients into parameter updates; the learning rate, its schedule and the initialization decide whether training converges, stalls or diverges.</li>
+</ul>
+
+<h2 id="ad">Deep mechanics 1: automatic differentiation</h2>
+<figure class="fig"><svg viewBox="0 0 760 190" role="img" aria-label="Forward pass computes values left to right; backward pass propagates gradients right to left"><g font-size="13" fill="var(--ink)" id="adsvg"></g></svg>
+<figcaption>Forward: values flow right. Backward: each node receives ∂L/∂out and passes ∂L/∂in = local derivative × ∂L/∂out to its inputs, summing at forks.</figcaption></figure>
+<p>There are three ways to get derivatives. <strong>Numerical</strong> differences need two forward passes per parameter: useless for millions of parameters, but perfect for checking. <strong>Symbolic</strong> differentiation expands formulas and blows up in size. <strong>Automatic</strong> differentiation applies the chain rule to the actual operations executed, exactly, at a small constant factor of the forward cost.</p>
+<p><strong>Forward mode</strong> carries a derivative alongside each value (dual numbers): one pass gives the derivative of every output with respect to one input. <strong>Reverse mode</strong> records the graph, then walks it backwards: one pass gives the derivative of one output with respect to every input. A loss is one scalar and parameters number in the billions, so deep learning uses reverse mode. The price is memory: every intermediate needed by a backward formula must be kept until the backward pass reaches it.</p>
+<p>The engine in the code is about 60 lines: each <span class="mono">Value</span> stores its data, its gradient, its parents and a closure that pushes its gradient to its parents. <span class="mono">backward()</span> topologically sorts the graph and runs the closures in reverse. Gradients <strong>accumulate</strong> (<span class="mono">+=</span>) because a value used twice receives gradient from both uses, which is also why frameworks need <span class="mono">zero_grad()</span>. Checked against central differences, the worst relative error over all 17 parameters is 3×10⁻⁹.</p>
+
+<h2 id="bp">Deep mechanics 2: what backprop costs</h2>
+<p>For a linear layer Y = XW with X of shape (batch, in) and W of shape (in, out):</p>
+<div class="math">∂L/∂W = Xᵀ · ∂L/∂Y        ∂L/∂X = ∂L/∂Y · Wᵀ</div>
+<p>Two matmuls of the same size as the forward one, so backward costs about 2× forward and a training step about 3× forward. That is where the standard estimate comes from: training compute ≈ 6 × parameters × tokens FLOPs (2 for forward, 4 for backward). A 7B model on 2 trillion tokens needs about 8.4×10²² FLOPs.</p>
+<p><strong>Memory</strong> is the binding constraint. With mixed-precision Adam, each parameter needs about 16 bytes: 2 for bf16 weights, 2 for gradients, 4 for an fp32 master copy and 8 for Adam's two moments. A 7B model therefore needs about 112 GB before activations, which is why ZeRO and FSDP shard these states across GPUs. Activations scale with batch × sequence × layers; <strong>activation checkpointing</strong> stores only some layers' outputs and recomputes the rest during backward, trading about 30% more compute for much less memory.</p>
+<p><strong>Local derivatives worth knowing:</strong> tanh′ = 1 − tanh², sigmoid′ = σ(1 − σ), ReLU′ = 1 if x &gt; 0 else 0, and softmax with cross-entropy collapses to the clean gradient p − y with respect to the logits, which is why frameworks fuse them (it is also numerically stable).</p>
+
+<h2 id="opt">Deep mechanics 3: optimizers</h2>
+<div class="tbl"><table class="stack">
+<thead><tr><th>Optimizer</th><th>Update</th><th>State per parameter</th><th>When</th></tr></thead>
+<tbody>
+<tr><td>SGD</td><td>θ ← θ − η g</td><td>none</td><td>Baseline; with momentum still strong for CNNs</td></tr>
+<tr><td>Momentum</td><td>v ← μv + g; θ ← θ − η v</td><td>1</td><td>Damps zig-zags in ravines, speeds along consistent directions</td></tr>
+<tr><td>RMSProp</td><td>s ← βs + (1−β)g²; θ ← θ − η g/√s</td><td>1</td><td>Per-coordinate scaling</td></tr>
+<tr><td>Adam</td><td>m, s as above with bias correction; θ ← θ − η m̂/(√ŝ + ε)</td><td>2</td><td>Default for transformers</td></tr>
+<tr><td>AdamW</td><td>Adam + decoupled weight decay θ ← θ − ηλθ</td><td>2</td><td>Standard for LLM training</td></tr>
+<tr><td>Adafactor / Lion / Muon</td><td>Factored or sign-based or orthogonalised updates</td><td>0.5-1</td><td>Memory savings or newer large-scale results</td></tr>
+</tbody></table></div>
+<p><strong>Why momentum works:</strong> on a valley with steepness ratio k, SGD must keep η below about 1/k for the steep direction or it diverges, so it crawls along the shallow one. Momentum averages successive gradients: the oscillating components cancel and the consistent one accumulates, giving an effective step of η/(1 − μ), 10× at μ = 0.9.</p>
+<p><strong>Why Adam works:</strong> dividing by √s normalises each coordinate's step to roughly η regardless of gradient scale, so badly scaled parameters (embeddings, layer norms, the last layer) all move. Bias correction matters early: m and s start at 0, so without dividing by (1 − βᵗ) the first steps would be far too small for m and too large after the division by √s.</p>
+<p><strong>AdamW versus L2:</strong> adding λθ to the gradient inside Adam gets rescaled by 1/√s, so heavily updated parameters are barely regularised. Loshchilov and Hutter (2019) decoupled the decay from the adaptive scaling, and that version is what everyone uses.</p>
+<p>From the run (two-moons, 150 steps): SGD at η 0.1 reached 88.5% accuracy; SGD at η 1.0 and momentum at 0.1 both reached 95%; Adam at 0.03 reached 98.5%. Minibatch losses bounce (0.03 to 0.4) because each is measured on 16 examples; judge on full-data loss.</p>
+
+<h2 id="lrs">Deep mechanics 4: learning-rate schedules</h2>
+<p>The learning rate is the most important hyperparameter. Standard recipe for transformers: <strong>linear warmup</strong> for the first 1-5% of steps (Adam's second-moment estimates are noisy at first, and large early steps can push layer norms and attention logits into bad regions), then <strong>cosine decay</strong> to about 10% of peak, or the newer warmup-stable-decay (WSD) shape that holds the peak and decays only at the end, so a run can be extended.</p>
+<p>The run shows a schedule is not free: with only 150 steps, warmup and cosine decay at the same peak (0.03) ended at 93% accuracy against 98.5% for a constant rate, because the area under the schedule (total learning) was roughly half. Schedules help when the peak can be raised because warmup makes it safe, and when the run is long enough that the decay phase cleans up noise. Compare at tuned peaks, never at equal peaks.</p>
+<p>Batch size interacts: larger batches give less noisy gradients and usually allow a larger rate (roughly linear scaling for SGD up to a critical batch size, closer to square-root for Adam), but past the critical batch size more data per step stops reducing the number of steps.</p>
+
+<h2 id="init">Deep mechanics 5: initialization and gradient flow</h2>
+<p>Each layer multiplies the signal by its weights. If the variance gain per layer is g, after L layers it is gᴸ: anything other than about 1 vanishes or explodes. Measured in the code, a 20-layer net of width 100:</p>
+<div class="tbl"><table class="stack"><thead><tr><th>Setup</th><th>Layer 1</th><th>Layer 5</th><th>Layer 10</th><th>Layer 20</th></tr></thead>
+<tbody>
+<tr><td>tanh, weights std 0.01</td><td>0.123</td><td>1.05×10⁻⁵</td><td>1.3×10⁻¹⁰</td><td>1.3×10⁻²⁰ (dead)</td></tr>
+<tr><td>tanh, Xavier √(1/n)</td><td>0.667</td><td>0.287</td><td>0.239</td><td>0.162</td></tr>
+<tr><td>tanh, std 1.0</td><td>0.978</td><td>0.963</td><td>0.972</td><td>0.948 (saturated, gradients ≈ 0)</td></tr>
+<tr><td>ReLU, Xavier</td><td>0.57</td><td>0.116</td><td>0.026</td><td>0.00085 (vanishing)</td></tr>
+<tr><td>ReLU, He √(2/n)</td><td>0.807</td><td>0.657</td><td>0.837</td><td>0.865 (stable)</td></tr>
+</tbody></table></div>
+<p><strong>Xavier/Glorot</strong> (variance 1/n or 2/(n_in + n_out)) keeps variance for symmetric activations; <strong>He/Kaiming</strong> (2/n) compensates for ReLU zeroing half the inputs. Large std with tanh looks healthy in the forward pass but every unit sits near ±1, where tanh′ ≈ 0, so nothing learns. Modern deep nets add three more safeguards: <strong>residual connections</strong> (the gradient has an identity path through every block), <strong>normalisation</strong> (LayerNorm or RMSNorm keeps activations at unit scale) and <strong>gradient clipping</strong> (rescale the total gradient norm to, say, 1.0, to survive loss spikes).</p>
+
+<h2 id="fail">Trade-offs, failure modes and war stories</h2>
+<ul>
+<li><strong>Loss goes to NaN:</strong> learning rate too high, missing warmup, fp16 overflow (use bf16 or loss scaling), log of 0 in a hand-written loss. Check the gradient norm curve first.</li>
+<li><strong>Loss spikes in large runs:</strong> the OPT-175B logbook (Meta, 2022) records dozens of restarts from checkpoints after divergences, fixed by lowering the learning rate and skipping bad batches; the PaLM paper (2022) reports about 20 loss spikes handled by restarting about 100 steps earlier and skipping 200-500 batches.</li>
+<li><strong>Forgetting zero_grad:</strong> gradients accumulate across steps, so the effective step grows each iteration. The same mechanism is used deliberately for gradient accumulation.</li>
+<li><strong>Dead ReLUs:</strong> a large update pushes a unit's input negative for all data and it never recovers; lower rate, Leaky ReLU or GELU.</li>
+<li><strong>Adam ε and fp16:</strong> with tiny second moments, ε dominates the denominator; some large runs tune ε down to 1e-8 or below, and β₂ down to 0.95 for stability.</li>
+<li><strong>Weight decay on norms and biases</strong> usually hurts; exclude them from decay.</li>
+</ul>
+
+<h2 id="code">Runnable code</h2>
+<p>Pure Python, standard library only. Builds a reverse-mode autodiff engine, checks it against finite differences, trains an MLP on two-moons with SGD, momentum and Adam, compares constant and warmup+cosine schedules, and measures activation scale through 20 layers under different initializations. Save as <span class="mono">backprop.py</span> and run <span class="mono">python3 backprop.py</span> (about 20 s: every scalar is a Python object, which is exactly why real frameworks work on tensors).</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;Backpropagation and optimizers from first principles. Pure Python stdlib.
+Run: python3 backprop.py
+1. A reverse-mode autodiff engine (scalar Value graph, topological backward pass)
+2. Gradient check against central finite differences
+3. Train the same small MLP on two-moons with SGD, SGD+momentum, Adam
+4. Learning-rate schedule: linear warmup + cosine decay
+5. Initialization: activation std through a 20-layer tanh / ReLU net
+&quot;&quot;&quot;
+import math, random
+
+# ---------- 1. reverse-mode autodiff ----------
+class Value:
+    __slots__ = (&quot;data&quot;, &quot;grad&quot;, &quot;_prev&quot;, &quot;_back&quot;)
+    def __init__(self, data, prev=()):
+        self.data, self.grad, self._prev, self._back = data, 0.0, prev, None
+    def __add__(self, o):
+        o = o if isinstance(o, Value) else Value(o)
+        out = Value(self.data + o.data, (self, o))
+        def back():
+            self.grad += out.grad; o.grad += out.grad
+        out._back = back; return out
+    def __mul__(self, o):
+        o = o if isinstance(o, Value) else Value(o)
+        out = Value(self.data * o.data, (self, o))
+        def back():
+            self.grad += o.data * out.grad; o.grad += self.data * out.grad
+        out._back = back; return out
+    def tanh(self):
+        t = math.tanh(self.data); out = Value(t, (self,))
+        def back(): self.grad += (1 - t * t) * out.grad
+        out._back = back; return out
+    def relu(self):
+        out = Value(max(0.0, self.data), (self,))
+        def back(): self.grad += (self.data &gt; 0) * out.grad
+        out._back = back; return out
+    def log(self):
+        out = Value(math.log(self.data), (self,))
+        def back(): self.grad += out.grad / self.data
+        out._back = back; return out
+    def exp(self):
+        e = math.exp(self.data); out = Value(e, (self,))
+        def back(): self.grad += e * out.grad
+        out._back = back; return out
+    def __neg__(self): return self * -1
+    def __sub__(self, o): return self + (-o if isinstance(o, Value) else -o)
+    __radd__ = __add__; __rmul__ = __mul__
+    def backward(self):
+        order, seen = [], set()
+        def visit(v):
+            if id(v) not in seen:
+                seen.add(id(v))
+                for p in v._prev: visit(p)
+                order.append(v)
+        visit(self)
+        self.grad = 1.0
+        for v in reversed(order):
+            if v._back: v._back()
+
+def sigmoid_bce(logit, y):
+    # numerically stable: log(1+e^z) - y*z, written with Values for z in a sane range
+    return (Value(1.0) + logit.exp()).log() - logit * y
+
+# ---------- model ----------
+class MLP:
+    def __init__(self, sizes, rng):
+        self.layers = []
+        for i, (a, b) in enumerate(zip(sizes, sizes[1:])):
+            s = math.sqrt(1.0 / a)                      # Xavier-ish for tanh
+            W = [[Value(rng.gauss(0, s)) for _ in range(a)] for _ in range(b)]
+            bias = [Value(0.0) for _ in range(b)]
+            self.layers.append((W, bias))
+    def params(self):
+        return [p for W, b in self.layers for row in W for p in row] + [p for _, b in self.layers for p in b]
+    def __call__(self, x):
+        h = [Value(v) for v in x]
+        for li, (W, b) in enumerate(self.layers):
+            z = [sum((w * xi for w, xi in zip(row, h)), bi) for row, bi in zip(W, b)]
+            h = z if li == len(self.layers) - 1 else [v.tanh() for v in z]
+        return h[0]
+
+def moons(n, rng, noise=0.15):
+    pts = []
+    for i in range(n):
+        t = math.pi * rng.random()
+        if i % 2 == 0: x, y, c = math.cos(t), math.sin(t), 0
+        else: x, y, c = 1 - math.cos(t), 0.5 - math.sin(t), 1
+        pts.append(((x + rng.gauss(0, noise) - 0.5, y + rng.gauss(0, noise) - 0.25), c))
+    return pts
+
+# ---------- 2. gradient check ----------
+def grad_check():
+    rng = random.Random(1)
+    m = MLP([2, 4, 1], rng)
+    x, y = (0.3, -0.7), 1
+    loss = sigmoid_bce(m(x), y); loss.backward()
+    ps = m.params(); worst = 0.0; eps = 1e-6
+    for p in ps:
+        old = p.data
+        p.data = old + eps; lp = sigmoid_bce(m(x), y).data
+        p.data = old - eps; lm = sigmoid_bce(m(x), y).data
+        p.data = old
+        num = (lp - lm) / (2 * eps)
+        rel = abs(num - p.grad) / max(1e-12, abs(num) + abs(p.grad))
+        worst = max(worst, rel)
+    return len(ps), worst
+
+# ---------- 3. optimizers ----------
+class SGD:
+    def __init__(self, ps, lr, momentum=0.0):
+        self.ps, self.lr, self.mu = ps, lr, momentum; self.v = [0.0] * len(ps)
+    def step(self, lr):
+        for i, p in enumerate(self.ps):
+            self.v[i] = self.mu * self.v[i] + p.grad
+            p.data -= lr * self.v[i]
+
+class Adam:
+    def __init__(self, ps, lr, b1=0.9, b2=0.999, eps=1e-8):
+        self.ps, self.lr, self.b1, self.b2, self.eps = ps, lr, b1, b2, eps
+        self.m = [0.0] * len(ps); self.s = [0.0] * len(ps); self.t = 0
+    def step(self, lr):
+        self.t += 1
+        for i, p in enumerate(self.ps):
+            g = p.grad
+            self.m[i] = self.b1 * self.m[i] + (1 - self.b1) * g
+            self.s[i] = self.b2 * self.s[i] + (1 - self.b2) * g * g
+            mh = self.m[i] / (1 - self.b1 ** self.t); sh = self.s[i] / (1 - self.b2 ** self.t)
+            p.data -= lr * mh / (math.sqrt(sh) + self.eps)
+
+def schedule(step, total, base, warmup):
+    if step &lt; warmup: return base * (step + 1) / warmup
+    prog = (step - warmup) / max(1, total - warmup)
+    return base * 0.5 * (1 + math.cos(math.pi * prog))
+
+def train(opt_name, lr, steps=150, batch=16, sched=False, seed=0):
+    rng = random.Random(seed)
+    data = moons(200, random.Random(42))
+    m = MLP([2, 12, 12, 1], rng); ps = m.params()
+    opt = Adam(ps, lr) if opt_name == &quot;adam&quot; else SGD(ps, lr, 0.9 if opt_name == &quot;momentum&quot; else 0.0)
+    curve = []
+    for s in range(steps):
+        b = rng.sample(data, batch)
+        for p in ps: p.grad = 0.0
+        loss = sum((sigmoid_bce(m(x), y) for x, y in b), Value(0.0)) * (1.0 / batch)
+        loss.backward()
+        opt.step(schedule(s, steps, lr, 15) if sched else lr)
+        if s % 30 == 29 or s == steps - 1: curve.append(loss.data)
+    acc = sum((m(x).data &gt; 0) == (y == 1) for x, y in data) / len(data)
+    full = sum(sigmoid_bce(m(x), y).data for x, y in data) / len(data)
+    return curve, full, acc
+
+# ---------- 5. initialization ----------
+def init_study(depth=20, width=100, act=&quot;tanh&quot;, scale=&quot;xavier&quot;, seed=3):
+    rng = random.Random(seed)
+    h = [rng.gauss(0, 1) for _ in range(width)]
+    stds = []
+    for _ in range(depth):
+        s = {&quot;small&quot;: 0.01, &quot;xavier&quot;: math.sqrt(1 / width), &quot;he&quot;: math.sqrt(2 / width), &quot;big&quot;: 1.0}[scale]
+        z = [sum(rng.gauss(0, s) * v for v in h) for _ in range(width)]
+        h = [math.tanh(v) for v in z] if act == &quot;tanh&quot; else [max(0.0, v) for v in z]
+        stds.append(math.sqrt(sum(v * v for v in h) / width))
+    return stds
+
+if __name__ == &quot;__main__&quot;:
+    print(&quot;1-2. Autodiff gradient check (MLP 2-4-1, central differences, eps=1e-6)&quot;)
+    n, worst = grad_check()
+    print(f&quot;   {n} parameters, worst relative error {worst:.2e}  ({&#x27;PASS&#x27; if worst &lt; 1e-6 else &#x27;FAIL&#x27;})&quot;)
+    print()
+    print(&quot;3. Two-moons, MLP 2-12-12-1 tanh, 150 steps, batch 16 (loss at steps 30/60/90/120/150)&quot;)
+    for name, lr in [(&quot;sgd&quot;, 0.1), (&quot;sgd&quot;, 1.0), (&quot;momentum&quot;, 0.1), (&quot;adam&quot;, 0.01), (&quot;adam&quot;, 0.5)]:
+        curve, full, acc = train(name, lr)
+        print(f&quot;   {name:9s} lr={lr:&lt;5} &quot; + &quot; &quot;.join(f&quot;{c:.3f}&quot; for c in curve) + f&quot;   full-data loss {full:.3f}  accuracy {acc*100:.1f}%&quot;)
+    print()
+    print(&quot;4. Adam lr=0.03 constant vs warmup(15)+cosine&quot;)
+    for sc in (False, True):
+        curve, full, acc = train(&quot;adam&quot;, 0.03, sched=sc)
+        print(f&quot;   {&#x27;warmup+cosine&#x27; if sc else &#x27;constant&#x27;:14s} &quot; + &quot; &quot;.join(f&quot;{c:.3f}&quot; for c in curve) + f&quot;   full-data loss {full:.3f}  accuracy {acc*100:.1f}%&quot;)
+    print(&quot;   schedule samples (base 0.03, 150 steps): &quot; + &quot;, &quot;.join(f&quot;step {s}: {schedule(s,150,0.03,15):.4f}&quot; for s in (0, 7, 14, 50, 100, 149)))
+    print()
+    print(&quot;5. Activation std after layers 1/5/10/20 (width 100, unit-Gaussian input)&quot;)
+    for act, sc in [(&quot;tanh&quot;, &quot;small&quot;), (&quot;tanh&quot;, &quot;xavier&quot;), (&quot;tanh&quot;, &quot;big&quot;), (&quot;relu&quot;, &quot;xavier&quot;), (&quot;relu&quot;, &quot;he&quot;)]:
+        s = init_study(act=act, scale=sc)
+        print(f&quot;   {act:4s} {sc:7s} &quot; + &quot;  &quot;.join(f&quot;{s[i]:.3g}&quot; for i in (0, 4, 9, 19)))
+</code></pre>
+<p>Output from a real run:</p>
+<pre><code>1-2. Autodiff gradient check (MLP 2-4-1, central differences, eps=1e-6)
+   17 parameters, worst relative error 3.07e-09  (PASS)
+
+3. Two-moons, MLP 2-12-12-1 tanh, 150 steps, batch 16 (loss at steps 30/60/90/120/150)
+   sgd       lr=0.1   0.242 0.391 0.334 0.241 0.335   full-data loss 0.288  accuracy 88.5%
+   sgd       lr=1.0   0.286 0.240 0.278 0.044 0.189   full-data loss 0.154  accuracy 95.0%
+   momentum  lr=0.1   0.260 0.406 0.247 0.033 0.145   full-data loss 0.107  accuracy 95.0%
+   adam      lr=0.01  0.215 0.374 0.326 0.151 0.266   full-data loss 0.201  accuracy 92.0%
+   adam      lr=0.5   0.196 0.387 0.038 0.049 0.128   full-data loss 0.214  accuracy 94.0%
+
+4. Adam lr=0.03 constant vs warmup(15)+cosine
+   constant       0.228 0.326 0.170 0.015 0.130   full-data loss 0.065  accuracy 98.5%
+   warmup+cosine  0.261 0.358 0.308 0.112 0.228   full-data loss 0.175  accuracy 93.0%
+   schedule samples (base 0.03, 150 steps): step 0: 0.0020, step 7: 0.0160, step 14: 0.0300, step 50: 0.0253, step 100: 0.0091, step 149: 0.0000
+
+5. Activation std after layers 1/5/10/20 (width 100, unit-Gaussian input)
+   tanh small   0.123  1.05e-05  1.34e-10  1.25e-20
+   tanh xavier  0.667  0.287  0.239  0.162
+   tanh big     0.978  0.963  0.972  0.948
+   relu xavier  0.57  0.116  0.0262  0.000845
+   relu he      0.807  0.657  0.837  0.865
+</code></pre>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Backprop is the optimizer."</strong> Backprop computes gradients; the optimizer uses them.</li>
+<li><strong>"Backward is as cheap as forward."</strong> It is about 2× forward, and needs stored activations.</li>
+<li><strong>"Adam with L2 equals AdamW."</strong> L2 gets rescaled by the adaptive denominator; AdamW decays decoupled.</li>
+<li><strong>"Initialize everything to zero."</strong> All units in a layer then get identical gradients and stay identical (symmetry is never broken). Biases can be zero; weights cannot.</li>
+<li><strong>"Forward mode is enough."</strong> It costs one pass per input; with millions of parameters, reverse mode is the only practical choice for a scalar loss.</li>
+<li><strong>"A schedule always helps."</strong> At an equal peak and a short run it can hurt, as the run shows; compare at tuned settings.</li>
+<li><strong>Forgetting that gradients accumulate</strong> when a tensor is used twice (weight tying, residuals).</li>
+<li><strong>Using finite differences with a large ε, or in float32,</strong> and declaring a correct gradient wrong. Use float64, central differences and relative error.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Extend the engine.</strong> Add <span class="mono">pow</span>, <span class="mono">sigmoid</span> and a softmax cross-entropy over 3 classes, verify each with the gradient checker, then train a 3-class spiral classifier.</li>
+<li><strong>Vectorise it.</strong> Reimplement the forward and backward of a 2-layer MLP with NumPy matrices using ∂L/∂W = Xᵀ·∂L/∂Y; check it against your scalar engine, then time both on 10,000 examples.</li>
+<li><strong>Optimizer study.</strong> In PyTorch, train a small transformer on a character-level corpus with SGD+momentum, Adam and AdamW, each with a learning-rate sweep and warmup+cosine. Plot final loss against learning rate per optimizer and explain the width of each curve's good region.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Rumelhart, Hinton and Williams, "Learning representations by back-propagating errors" (Nature, 1986).</li>
+<li>Baydin et al., "Automatic Differentiation in Machine Learning: a Survey" (JMLR 2018).</li>
+<li>Karpathy, micrograd and "The spelled-out intro to neural networks and backpropagation".</li>
+<li>Kingma and Ba, "Adam" (2014); Loshchilov and Hutter, "Decoupled Weight Decay Regularization" (AdamW, ICLR 2019).</li>
+<li>Glorot and Bengio (2010); He et al., "Delving Deep into Rectifiers" (2015).</li>
+<li>Goyal et al., "Accurate, Large Minibatch SGD" (2017): linear scaling and warmup; McCandlish et al., "An Empirical Model of Large-Batch Training" (2018).</li>
+<li>Rajbhandari et al., "ZeRO" (2020); Chen et al., "Training Deep Nets with Sublinear Memory Cost" (checkpointing, 2016).</li>
+<li>Goodfellow, Bengio and Courville, Deep Learning, chapters 6 and 8.</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("src").textContent);$("cp").textContent="Copied";}catch(e){$("cp").textContent="Select and copy";}setTimeout(()=>{$("cp").textContent="Copy";},1500);});
+const LRS=[0.001,0.002,0.003,0.005,0.007,0.01,0.013,0.016,0.02,0.025,0.03,0.035,0.04,0.05,0.06,0.07,0.08,0.1,0.15,0.2,0.3];
+const X0=-4,Y0=1.5,sx=x=>320+x*70,sy=y=>150-y*70;
+function run(kind,lr,k,n){let x=X0,y=Y0,vx=0,vy=0,mx=0,my=0,s1=0,s2=0;const p=[[x,y]];
+ for(let t=1;t<=n;t++){const gx=2*x,gy=2*k*y;
+  if(kind==0){x-=lr*gx;y-=lr*gy;}
+  else if(kind==1){vx=0.9*vx+gx;vy=0.9*vy+gy;x-=lr*vx;y-=lr*vy;}
+  else{const a=lr*10;mx=0.9*mx+0.1*gx;my=0.9*my+0.1*gy;s1=0.999*s1+0.001*gx*gx;s2=0.999*s2+0.001*gy*gy;const c1=1-0.9**t,c2=1-0.999**t;x-=a*(mx/c1)/(Math.sqrt(s1/c2)+1e-8);y-=a*(my/c1)/(Math.sqrt(s2/c2)+1e-8);}
+  if(!isFinite(x)||!isFinite(y)||Math.abs(x)>1e6||Math.abs(y)>1e6){p.push([NaN,NaN]);break;}p.push([x,y]);}
+ return p;}
+function draw(){const lr=LRS[+$("lr").value],n=+$("st").value,k=+$("cond").value;
+ $("lrV").textContent=lr.toFixed(3);$("stV").textContent=n;$("cV").textContent=k;
+ let h="";for(const c of [1,4,9,16,25]){const rx=Math.sqrt(c)*70,ry=Math.sqrt(c/k)*70;h+='<ellipse cx="320" cy="150" rx="'+rx.toFixed(1)+'" ry="'+ry.toFixed(1)+'" fill="none" stroke="var(--rule)"/>';}
+ h+='<circle cx="320" cy="150" r="4" fill="var(--ink)"/>';
+ const cols=["var(--mute)","var(--ink)","var(--or)"],names=["SGD","Momentum","Adam (lr×10)"],out=[];
+ [0,1,2].forEach(i=>{const p=run(i,lr,k,n),last=p[p.length-1],div=isNaN(last[0]);
+  const pts=p.filter(q=>!isNaN(q[0])).map(([x,y])=>sx(Math.max(-4.5,Math.min(4.5,x))).toFixed(1)+","+sy(Math.max(-2,Math.min(2,y))).toFixed(1)).join(" ");
+  h+='<polyline points="'+pts+'" fill="none" stroke="'+cols[i]+'" stroke-width="2"/>';
+  out.push(names[i]+": "+(div?"diverged":"f = "+(last[0]**2+k*last[1]**2).toExponential(1)));});
+ h+='<circle cx="'+sx(X0)+'" cy="'+sy(Y0)+'" r="4" fill="var(--or)"/>';
+ $("plot").innerHTML=h;$("res").textContent=out.join("   ·   ")+(lr*k>=1?"   (lr ≥ 1/k: plain SGD unstable on the steep axis)":"");}
+["lr","st","cond"].forEach(id=>$(id).addEventListener("input",draw));draw();
+
+{let h="";const N=[["x",40,60],["w",40,140],["×",200,100],["b",200,170],["+",350,130],["tanh",500,130],["L",660,130]];
+ const E=[[0,2],[1,2],[2,4],[3,4],[4,5],[5,6]];
+ E.forEach(([a,b])=>{h+='<line x1="'+(N[a][1]+28)+'" y1="'+N[a][2]+'" x2="'+(N[b][1]-28)+'" y2="'+N[b][2]+'" stroke="var(--rule)" stroke-width="2"/>';});
+ N.forEach(([t,x,y])=>{h+='<rect x="'+(x-28)+'" y="'+(y-16)+'" width="56" height="32" rx="8" fill="var(--paper)" stroke="var(--ink)"/><text x="'+x+'" y="'+(y+5)+'" text-anchor="middle">'+t+'</text>';});
+ h+='<text x="40" y="20" fill="var(--mute)">forward: values →</text><text x="720" y="20" text-anchor="end" fill="var(--or)">← backward: ∂L/∂·</text>';
+ h+='<text x="500" y="175" text-anchor="middle" fill="var(--or)">∂L/∂in = (1 − tanh²) · ∂L/∂out</text>';
+ h+='<text x="200" y="65" text-anchor="middle" fill="var(--or)">∂L/∂w = x · ∂L/∂out</text>';$("adsvg").innerHTML=h;}
+
+const G=[
+["Junior","What does backpropagation compute, and what does the optimizer do?","Backprop computes ∂L/∂θ for every parameter using the chain rule in reverse over the computation graph. The optimizer turns those gradients into parameter updates (SGD, momentum, Adam...)."],
+["Junior","Derivative of tanh, sigmoid and ReLU?","tanh′ = 1 − tanh²; σ′ = σ(1 − σ); ReLU′ = 1 for x > 0, 0 otherwise (undefined at 0, usually taken as 0)."],
+["Junior","Why must we zero gradients each step?","Gradients accumulate (+=) because a value can feed several consumers. Without zeroing, each step adds the previous gradients. Accumulating on purpose over micro-batches is gradient accumulation."],
+["Junior","Why not initialise all weights to zero?","Every unit in a layer computes the same output and receives the same gradient, so they stay identical forever: symmetry is never broken."],
+["Mid","Forward vs reverse mode autodiff: which and why?","Forward mode gives derivatives of all outputs w.r.t. one input per pass; reverse gives derivatives of one output w.r.t. all inputs per pass. A scalar loss with many parameters makes reverse mode about n times cheaper. Reverse needs stored intermediates."],
+["Mid","Gradient of softmax plus cross-entropy w.r.t. logits?","p − y (probabilities minus one-hot target). Fused for numerical stability via log-sum-exp."],
+["Mid","How does momentum help?","Averages past gradients: oscillations across a narrow valley cancel while consistent directions accumulate, effective step η/(1 − μ). Lets you use a rate stable for the steep direction while still moving along the shallow one."],
+["Mid","Explain Adam including bias correction.","m = EMA of gradients (β₁ 0.9), s = EMA of squared gradients (β₂ 0.999). Both start at 0 so are biased low early; divide by (1 − βᵗ). Update η·m̂/(√ŝ + ε): per-parameter step roughly η regardless of gradient scale."],
+["Mid","Xavier vs He initialisation?","Choose weight variance so activation variance stays ≈ constant through layers. Xavier 1/n (or 2/(n_in+n_out)) for tanh/linear; He 2/n for ReLU because it zeroes half the inputs. In the run, ReLU with Xavier shrank to 0.00085 by layer 20; with He it stayed ≈ 0.8."],
+["Senior","Why AdamW instead of Adam with L2?","With L2 the decay term λθ enters the gradient and is divided by √s, so parameters with large gradient history get almost no regularisation. AdamW applies θ ← θ − ηλθ separately, giving uniform decay; it generalises better and decay and LR tune more independently."],
+["Senior","Why warmup?","Early on Adam's second-moment estimates are based on few samples and the model is in a sharp region; full-size steps can blow up attention logits or norms. Warmup lets a higher peak be stable. Post-LN transformers especially needed it."],
+["Senior","How much memory does training a 7B model with Adam need?","About 16 bytes/param in mixed precision: bf16 weights 2 + grads 2 + fp32 master 4 + Adam m and v 8 → ~112 GB, plus activations. Hence ZeRO/FSDP sharding, 8-bit optimizers, activation checkpointing."],
+["Senior","Why is training ~6 × params × tokens FLOPs?","Forward is ~2 FLOPs per parameter per token (multiply-add). Backward computes gradients for both activations and weights, two matmuls of forward size, ~4. Total ~6 (plus ~2 more if activations are recomputed)."],
+["Staff","A large training run's loss spikes and diverges. What do you do?","Restart from a checkpoint before the spike, skip or inspect the offending batches, lower peak LR or extend warmup, check gradient-norm and attention-logit growth, tighten clipping, use bf16, consider QK-norm or z-loss, lower β₂ (0.95). OPT and PaLM reports document exactly this playbook."],
+["Staff","How do batch size and learning rate interact?","Larger batch reduces gradient noise; up to the critical batch size steps needed fall roughly in proportion so LR can scale (linear for SGD per Goyal et al., more like √ for Adam). Beyond it, more batch buys little. Gradient noise scale estimates the critical batch."],
+["Staff","How do residual connections and normalisation fix gradient flow?","Residuals give ∂(x + f(x))/∂x = I + ∂f/∂x, an identity path so gradients reach early layers without shrinking through every block. LayerNorm/RMSNorm keeps activation scales stable so no layer saturates. Pre-LN puts norm inside the residual branch, which trains stably without long warmup."],
+["Staff","How would you verify a custom CUDA kernel's backward?","Compare against a reference implementation (autograd of a naive version) on random inputs in float64 with central differences or torch.autograd.gradcheck; test edge shapes, non-contiguous tensors, mixed precision tolerances; compare training curves on a small model."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["One backward pass costs roughly…",["Same as forward","2× forward","n× forward for n params","10× forward"],1,"Two matmuls per forward matmul."],
+["Reverse mode is preferred because…",["It is exact","One scalar output, many inputs","It uses less memory","GPUs need it"],1,"One pass gives all gradients of a scalar."],
+["tanh′(x) equals…",["tanh(x)","1 − tanh²(x)","σ(x)(1−σ(x))","1/cosh(x)"],1,"Derivative of tanh."],
+["Adam's bias correction fixes…",["Exploding gradients","Moments biased toward 0 early","Weight decay","Overfitting"],1,"m and s start at 0."],
+["He initialisation is for…",["tanh","ReLU","sigmoid outputs","Embeddings only"],1,"Variance 2/n compensates for zeroed half."],
+["Weights all zero causes…",["Exploding activations","Identical units forever","Faster training","NaN"],1,"Symmetry is never broken."],
+["Mixed-precision Adam memory per parameter ≈",["4 bytes","8 bytes","16 bytes","64 bytes"],2,"2 + 2 + 4 + 8."],
+["Plain SGD on f = x² + k·y² diverges when lr exceeds about…",["1/k","k","1","1/√k"],0,"Steep-axis stability limit."],
+["AdamW differs from Adam + L2 in that decay is…",["Larger","Decoupled from the adaptive scaling","Applied to gradients","Only on biases"],1,"θ ← θ − ηλθ separately."],
+["Softmax + cross-entropy gradient w.r.t. logits:",["y − p","p − y","p(1 − p)","log p"],1,"Probabilities minus one-hot."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let sc=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)sc++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=sc+" / "+Q.length;});
+}
+</script>
+</body>
+</html>

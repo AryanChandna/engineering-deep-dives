@@ -2,7 +2,6 @@
 
 Upcoming deep dives, in the order they will be published (a deliberately mixed order: systems, AI/ML, DSA, design and more).
 
-- [ ] Backpropagation & optimizers from first principles: autodiff, SGD, Adam, LR schedules, initialization
 - [ ] RAG at production quality: chunking, hybrid search, reranking, evals, failure modes
 - [ ] Storage engines & file systems: WAL, fsync, page cache, SSD behavior
 - [ ] DSA: Dynamic programming I - 1D/2D, knapsack, LIS/LCS, state design
