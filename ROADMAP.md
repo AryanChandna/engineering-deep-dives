@@ -2,7 +2,6 @@
 
 Upcoming deep dives, in the order they will be published (a deliberately mixed order: systems, AI/ML, DSA, design and more).
 
-- [ ] RAG at production quality: chunking, hybrid search, reranking, evals, failure modes
 - [ ] Storage engines & file systems: WAL, fsync, page cache, SSD behavior
 - [ ] DSA: Dynamic programming I - 1D/2D, knapsack, LIS/LCS, state design
 - [ ] Networking for backend engineers: TCP, TLS 1.3, HTTP/2 vs HTTP/3, load balancing

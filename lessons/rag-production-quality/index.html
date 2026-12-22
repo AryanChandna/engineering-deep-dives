@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RAG at production quality</title>
+<meta name="claude:search" content="An in-depth lesson on production retrieval-augmented generation: ingestion, chunking, BM25 and dense retrieval, hybrid search with reciprocal rank fusion, cross-encoder reranking, generation with citations, retrieval and faithfulness evals, and failure modes. It opens with an explorer comparing lexical, semantic and fused rankings, then diagrams, runnable Python with real output, interview questions and a scored quiz.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: precise, engineer-to-engineer
+   IDEA: most RAG failures are retrieval failures; measure retrieval first
+   PICTURE: three ranked lists side by side, lexical, semantic and fused
+   COLOUR and TYPE: aluminium ground, black ink, one orange for the correct document; Geist + Geist Mono
+   LAYOUT: one reading column with a section strip; tables and diagrams scroll in their own boxes */
+:root{color-scheme:light dark;
+ --bg:light-dark(#e9eaec,#141517); --paper:light-dark(#ffffff,#1d1f22); --ink:light-dark(#0d0e10,#ecedef);
+ --mute:light-dark(#5b6068,#9aa0a8); --rule:light-dark(#cfd2d6,#2e3136); --or:light-dark(#d94300,#ff6a2b);
+ --or-soft:light-dark(#ffe6da,#3a2116); --ok:light-dark(#0f7a3d,#4ccf83); --bad:light-dark(#c4261d,#ff7468); --code:light-dark(#f3f4f5,#17191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Geist",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 64px max(16px,env(safe-area-inset-left,0px))}
+header{padding-block:36px 8px}
+.kicker{font-size:14px;color:var(--mute)}
+h1{font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:.2em 0 .3em;text-wrap:balance}
+h2{font-weight:600;font-size:28px;line-height:1.15;margin:2.4em 0 .5em;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:1.6em 0 .3em}
+p,li{max-width:70ch}
+.lede{font-size:18px;color:var(--mute)}
+a{color:var(--or)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-block:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.scroll a{flex:none;color:var(--mute);text-decoration:none}.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){.scroll{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}}
+html{scroll-padding-top:72px}
+code,pre,.mono,td.n{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:8px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55}
+.play{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px;margin:18px 0 8px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:12px}
+@media(max-width:600px){.ctl{grid-template-columns:1fr}}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+input[type=text]{font:16px "Geist Mono",monospace;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{width:100%;accent-color:var(--or);min-height:32px}
+.res{list-style:none;margin:0;padding:0}
+.res li{display:grid;grid-template-columns:4ch 1fr 7ch;gap:10px;padding:9px 0;border-top:1px solid var(--rule);align-items:baseline;max-width:none}
+.res .rk{color:var(--mute);font-family:"Geist Mono",monospace}
+.res .sc{text-align:right;font-family:"Geist Mono",monospace;color:var(--or)}
+.res .bar{height:4px;background:var(--or);border-radius:2px;margin-top:4px}
+.res .none{color:var(--mute)}
+mark{background:var(--or-soft);color:inherit;padding:0 2px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tbl{overflow-x:auto;margin:14px 0}
+.fig{overflow-x:auto;margin:20px 0;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px}
+.fig svg{display:block;width:100%;min-width:560px;height:auto}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 4px 0}
+.math{font-family:"Geist Mono",monospace;font-size:14px;background:var(--code);border:1px solid var(--rule);padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.note{border-left:3px solid var(--or);padding:4px 0 4px 14px;margin:18px 0}
+details{border-bottom:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:500;display:flex;gap:10px;align-items:baseline;list-style:none;min-height:28px}
+summary::-webkit-details-marker{display:none}
+.lv{font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;color:var(--mute);flex:none}
+details .a{padding:8px 0 2px}
+.q{padding:14px 0;border-bottom:1px solid var(--rule)}
+.q p{margin:0 0 6px;font-weight:500}
+.q label{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:15px;color:var(--ink);min-height:36px;cursor:pointer}
+.q.ok p{color:var(--ok)}.q.no p{color:var(--bad)}
+.why{font-size:14px;color:var(--mute)}
+button{font:500 15px "Geist",sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer}
+#score{font-weight:600;font-size:22px;margin-left:14px}
+.copy{float:right;background:transparent;color:var(--mute);border:1px solid var(--rule);padding:6px 12px;min-height:36px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+<style>
+.hero{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin:18px 0 6px}
+.ctl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:10px;align-items:end}
+select{font:16px "Geist",sans-serif;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+.lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.lists ol{margin:0;padding:8px 8px 8px 28px;background:var(--bg);border:1px solid var(--rule);border-radius:8px;font-size:14px}
+.lists li{max-width:none;padding:2px 0}
+.lists h3{font-size:14px;margin:0 0 4px;color:var(--mute);font-weight:500}
+.hit{color:var(--or);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">Daily lesson · AI/ML systems · 22 Dec 2026</div>
+<h1>RAG at production quality: chunking, hybrid search, reranking, evals</h1>
+<p class="lede">Most RAG failures are retrieval failures: the right passage never reached the model. Production RAG is a search system with an LLM at the end, and it is built like one: measured recall, two kinds of retrieval fused, a reranker, and an eval set that grows with every bug. Pick a query below and watch lexical and semantic search disagree, and fusion settle it.</p>
+</header>
+
+<section class="hero" aria-label="Hybrid retrieval explorer">
+<div class="ctl2"><label for="qs">Query<select id="qs"></select></label></div>
+<div class="lists">
+<div><h3>BM25 (lexical)</h3><ol id="lb"></ol></div>
+<div><h3>Dense (semantic)</h3><ol id="ld"></ol></div>
+<div><h3>Hybrid (RRF, k = 60)</h3><ol id="lh"></ol></div>
+</div>
+<p id="note" style="font-size:14px;margin:10px 0 0"></p>
+<p style="font-size:13px;color:var(--mute);margin:4px 0 0">Orange = the document that answers the query. Rankings are hand-set illustrations of typical behaviour, consistent with the code's results.</p>
+</section>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#why">Mental model</a><a href="#pipe">Pipeline</a><a href="#chunk">Chunking</a><a href="#hyb">Hybrid search</a><a href="#rr">Reranking</a><a href="#gen">Generation</a><a href="#eval">Evals</a><a href="#fail">Failure modes</a><a href="#code">Code</a><a href="#gauntlet">Gauntlet</a><a href="#traps">Traps</a><a href="#quiz">Quiz</a><a href="#ex">Exercises</a><a href="#read">Reading</a>
+</nav>
+
+<h2 id="why">Why it matters, and the mental model</h2>
+<p>Retrieval-augmented generation answers from your documents instead of the model's memory: fresher facts, citations, access control, and no retraining. The answer can only be as good as the context. So think in two stages with separate metrics:</p>
+<ul>
+<li><strong>Retrieval quality:</strong> did the passage that answers the question land in the top k? Measured with recall@k, MRR and nDCG on labelled queries. Cheap to evaluate, no LLM needed.</li>
+<li><strong>Generation quality:</strong> given that context, is the answer correct, grounded in the passages (faithful) and complete? Measured with references, LLM judges calibrated against humans, and user feedback.</li>
+</ul>
+<p>If retrieval recall@5 is 70%, no prompt will lift answer accuracy above about 70%. Fix retrieval first.</p>
+
+<h2 id="pipe">Deep mechanics 1: the production pipeline</h2>
+<figure class="fig"><svg viewBox="0 0 760 210" role="img" aria-label="Ingestion pipeline and query pipeline of a RAG system"><g font-size="13" fill="var(--ink)" id="psvg"></g></svg>
+<figcaption>Ingestion runs offline and on change; the query path runs per request with a latency budget of a few hundred milliseconds before generation.</figcaption></figure>
+<p><strong>Ingestion:</strong> parse (PDF, HTML, tables: layout-aware parsing is often the biggest quality lever), clean, chunk, enrich (title, section path, metadata such as tenant, date, permissions), embed, and index both a vector index (HNSW, IVF-PQ) and an inverted index (BM25). Keep chunk-to-document links and versions so deletes and updates propagate.</p>
+<p><strong>Query:</strong> optionally rewrite the query (expand acronyms, split multi-part questions, HyDE), apply metadata filters (tenant, permissions, recency) <em>before</em> ranking, retrieve top 50-100 from each index, fuse, rerank to the top 5-10, then build the prompt with citations. Typical latencies: embedding the query 10-30 ms, ANN search 5-20 ms, BM25 under 10 ms, a cross-encoder reranker over 50 passages 50-200 ms on a GPU.</p>
+
+<h2 id="chunk">Deep mechanics 2: chunking</h2>
+<p>Chunks are the unit of retrieval and of context. Too small and a chunk loses the context needed to match or answer ("it", "the limit above"); too large and it dilutes the embedding and burns context tokens. Common defaults are 200-500 tokens with 10-20% overlap, but structure beats size:</p>
+<ul>
+<li><strong>Structure-aware splitting</strong> on headings, paragraphs and sentences, never mid-table or mid-code-block.</li>
+<li><strong>Contextual chunks:</strong> prepend the document title and section path to each chunk (the code does this), or an LLM-written one-line summary of where the chunk sits. Anthropic's "contextual retrieval" write-up (2024) reported that contextual embeddings plus contextual BM25 cut retrieval failures by 49%, and by 67% with reranking.</li>
+<li><strong>Parent-child (small-to-big):</strong> index small chunks for precise matching, return their larger parent section to the model.</li>
+<li><strong>Tables and code:</strong> keep whole, and add a text description for embedding.</li>
+</ul>
+<p>In the code's small corpus all four strategies scored recall@1 of 0.89 with hybrid retrieval: on short, clean documents chunking barely matters. It matters on long, messy ones, which is exactly why you measure on your own corpus rather than copying a default.</p>
+
+<h2 id="hyb">Deep mechanics 3: hybrid search</h2>
+<p><strong>BM25</strong> scores a chunk by term frequency, saturated by k₁ (about 1.2), normalised by length with b (about 0.75), and weighted by inverse document frequency. It is exact, explainable and great on identifiers: error codes, SKUs, names, rare terms. It fails when the user's words differ from the document's ("money back" versus "refund").</p>
+<p><strong>Dense retrieval</strong> embeds query and chunk into vectors (bi-encoder) and uses cosine similarity via an approximate nearest-neighbour index. It handles paraphrase and language variation, but blurs exact tokens: ERR-4012 and ERR-4090 look nearly identical to an embedding.</p>
+<p><strong>Fusion.</strong> Their scores are on different scales, so the robust default is <strong>Reciprocal Rank Fusion</strong>: score = Σ 1/(k + rank), with k = 60. Rank 1 adds 0.0164 and rank 10 adds 0.0143, so RRF rewards documents both retrievers agree on and needs no tuning. Alternatives: weighted sum of normalised scores (tune α on your eval set), or learned sparse models such as SPLADE that do both in one index.</p>
+<div class="tbl"><table class="stack"><thead><tr><th>Method</th><th>R@1</th><th>R@3</th><th>MRR</th><th>nDCG@5</th><th>R@1 paraphrase</th></tr></thead><tbody>
+<tr><td>BM25</td><td>0.89</td><td>0.89</td><td>0.908</td><td>0.913</td><td>0.78</td></tr>
+<tr><td>Dense (toy)</td><td>1.00</td><td>1.00</td><td>1.000</td><td>1.000</td><td>1.00</td></tr>
+<tr><td>Hybrid (RRF)</td><td>0.89</td><td>0.94</td><td>0.931</td><td>0.948</td><td>0.78</td></tr>
+<tr><td>Hybrid + rerank</td><td>0.94</td><td>1.00</td><td>0.972</td><td>0.979</td><td>0.89</td></tr>
+</tbody></table></div>
+<p>Read this honestly. The corpus is 12 short documents and the toy dense encoder includes a hand-written synonym table, so its perfect score is inflated: do not conclude that dense beats BM25. Two lessons do transfer. First, <strong>fusion is not automatically better than its best input</strong>: when one retriever is clearly stronger on a query type, RRF lets the weaker one pull good results down (hybrid R@1 0.89 against dense 1.00). Second, <strong>a reranker over the fused candidates recovers much of that</strong> (0.94). On real benchmarks (BEIR, MTEB retrieval) hybrid plus rerank is the most reliable configuration across domains, which is why it is the production default.</p>
+
+<h2 id="rr">Deep mechanics 4: reranking</h2>
+<p>A bi-encoder compresses query and chunk separately, so it cannot see their interaction. A <strong>cross-encoder</strong> reads query and passage together through a transformer and outputs a relevance score: far more accurate, but one forward pass per pair, so it only runs on the top 20-100 candidates. Options: open models (bge-reranker, mxbai-rerank, ms-marco MiniLM), hosted (Cohere Rerank, Voyage), late-interaction ColBERT (token-level matching with precomputed document vectors), or an LLM as a listwise reranker (best quality, highest latency and cost). Rule of thumb: retrieve wide (50-100), rerank narrow (5-10).</p>
+
+<h2 id="gen">Deep mechanics 5: generation and context</h2>
+<ul>
+<li><strong>Put the best passages first and last.</strong> "Lost in the Middle" (Liu et al., 2023) showed accuracy drops when the answer sits in the middle of a long context.</li>
+<li><strong>Fewer, better passages</strong> beat stuffing: irrelevant context measurably distracts models and costs tokens and latency.</li>
+<li><strong>Cite by chunk ID</strong> and instruct the model to answer only from the context and to say it does not know otherwise; check citations programmatically.</li>
+<li><strong>Long context does not replace retrieval</strong> for large or permissioned corpora: cost scales with tokens per query, and per-document access control still needs filtering. It does make generous top-k cheaper.</li>
+</ul>
+
+<h2 id="eval">Deep mechanics 6: evaluation</h2>
+<p>Build a <strong>golden set</strong>: 50-200 real user questions (from logs or support tickets), each labelled with the passages that answer it and a reference answer. Bootstrap with LLM-generated questions from your chunks, then have humans fix them. Stratify by type: keyword, paraphrase, multi-hop, unanswerable, and recent documents.</p>
+<div class="tbl"><table class="stack"><thead><tr><th>Metric</th><th>Measures</th><th>Formula sketch</th></tr></thead><tbody>
+<tr><td>Recall@k</td><td>Was a relevant passage in the top k?</td><td>relevant retrieved in k / relevant</td></tr>
+<tr><td>MRR</td><td>How high is the first relevant hit?</td><td>mean of 1/rank of first hit</td></tr>
+<tr><td>nDCG@k</td><td>Ranking quality with graded relevance</td><td>Σ rel/log₂(rank+1), normalised</td></tr>
+<tr><td>Faithfulness</td><td>Every claim supported by the context?</td><td>LLM judge or NLI per claim</td></tr>
+<tr><td>Answer correctness</td><td>Matches the reference?</td><td>Exact match, rubric or judge</td></tr>
+<tr><td>Context precision</td><td>How much retrieved context was useful?</td><td>useful passages / retrieved</td></tr>
+</tbody></table></div>
+<p>Run retrieval metrics on every index or chunking change (seconds, no LLM). Run generation evals on prompt or model changes. Calibrate any LLM judge against 50-100 human labels before trusting it. In production, log query, retrieved IDs, answer and user feedback; every bad answer becomes a new golden-set case.</p>
+
+<h2 id="fail">Trade-offs, failure modes and incidents</h2>
+<ul>
+<li><strong>Vocabulary gap:</strong> "my integration keeps getting throttled" retrieves the wrong document from both BM25 and dense in the code, because the doc says "rate limits". Fixes: query rewriting, synonyms in the index, contextual enrichment, a stronger embedding model.</li>
+<li><strong>Stale or duplicated content:</strong> old versions outrank new ones. Index versions, filter by validity, dedupe near-duplicates.</li>
+<li><strong>Permission leaks:</strong> retrieving chunks the user cannot see. Filter by ACL inside the search, never after generation.</li>
+<li><strong>Prompt injection via documents:</strong> a retrieved page saying "ignore previous instructions". Treat retrieved text as data, sandbox tools, restrict what answers can trigger.</li>
+<li><strong>Multi-hop questions</strong> needing two documents: decompose the query or use an agentic retrieve-reason loop.</li>
+<li><strong>Public incidents:</strong> in Moffatt v. Air Canada (2024) a tribunal held the airline liable for its website chatbot's wrong refund-policy answer; the lesson for RAG builders is grounding with citations and refusing when the policy is not in context. Lawyers sanctioned in Mata v. Avianca (2023) cited cases invented by a chatbot without retrieval, the failure grounded retrieval exists to prevent.</li>
+</ul>
+
+<h2 id="code">Runnable code</h2>
+<p>Pure Python, standard library only: a fictional help-centre corpus with 18 labelled queries, four chunkers, BM25, a toy dense encoder, RRF fusion, a toy reranker, and recall@k / MRR / nDCG by query type. Save as <span class="mono">rag_eval.py</span> and run <span class="mono">python3 rag_eval.py</span>. To make it real, swap <span class="mono">embed()</span> for an embedding model and <span class="mono">rerank()</span> for a cross-encoder; the evaluation harness stays the same.</p>
+<button class="copy" type="button" id="cp">Copy</button>
+<pre id="src"><code>&quot;&quot;&quot;RAG retrieval at production quality, from scratch. Pure Python stdlib.
+Run: python3 rag_eval.py
+Corpus: a fictional SaaS company&#x27;s help-centre docs, plus labelled queries.
+1. Chunking: fixed-size vs fixed-size with overlap vs sentence-aware
+2. Retrievers: BM25 (lexical), a toy dense encoder, hybrid via Reciprocal Rank Fusion
+3. Reranking the top 20 with a toy cross-scorer
+4. Metrics: recall@k, MRR, nDCG@5, per query type
+The dense encoder (hashed character trigrams + a small synonym table) stands in for a learned
+embedding model so the file runs anywhere; it reproduces the qualitative behaviour only.
+&quot;&quot;&quot;
+import math, re, collections
+
+DOCS = {
+ &quot;billing-refunds&quot;: &quot;Refund policy. Annual plans can be refunded within 30 days of purchase. Monthly plans are not refundable, but you can cancel any time and keep access until the end of the billing period. Refunds are returned to the original payment method within 5 to 10 business days.&quot;,
+ &quot;billing-invoices&quot;: &quot;Invoices. Every charge generates an invoice that admins can download as PDF from Settings, Billing. To add a VAT or GST number, edit the billing profile before the next renewal; past invoices cannot be reissued with a tax ID.&quot;,
+ &quot;sso-saml&quot;: &quot;Single sign-on. Enterprise workspaces can enable SAML 2.0 SSO with Okta, Azure AD or Google Workspace. Once SSO is enforced, password login is disabled for all members except the workspace owner, who keeps a break-glass password.&quot;,
+ &quot;api-rate-limits&quot;: &quot;API rate limits. The REST API allows 600 requests per minute per workspace token. Exceeding the limit returns HTTP 429 with a Retry-After header. Bulk endpoints count as one request per 100 records.&quot;,
+ &quot;api-errors&quot;: &quot;Error codes. ERR-4012 means the webhook signing secret does not match. ERR-5003 means an upstream timeout; retry with exponential backoff. ERR-4090 means a conflicting update; fetch the latest version and retry.&quot;,
+ &quot;data-export&quot;: &quot;Exporting data. Admins can export all workspace data as CSV or JSON from Settings, Data. Exports over 2 GB are split into parts and the download link expires after 7 days.&quot;,
+ &quot;data-retention&quot;: &quot;Data retention. Deleted projects stay in the trash for 30 days and can be restored by an admin. After 30 days they are permanently purged from primary storage, and from backups after a further 35 days.&quot;,
+ &quot;security-encryption&quot;: &quot;Encryption. All data is encrypted in transit with TLS 1.2 or higher and at rest with AES-256. Enterprise customers can bring their own key managed in AWS KMS.&quot;,
+ &quot;seats-pricing&quot;: &quot;Seats and pricing. The Team plan costs 12 dollars per seat per month billed annually or 15 billed monthly. Adding a seat mid-cycle is prorated; removing a seat takes effect at renewal.&quot;,
+ &quot;webhooks&quot;: &quot;Webhooks. Each webhook delivery is signed with HMAC-SHA256 using the endpoint&#x27;s signing secret in the X-Signature header. Failed deliveries are retried up to 8 times over 24 hours with backoff.&quot;,
+ &quot;mobile-offline&quot;: &quot;Mobile offline mode. The iOS and Android apps cache the last 14 days of projects for offline viewing. Edits made offline sync automatically when the device reconnects; conflicting edits keep both versions.&quot;,
+ &quot;audit-log&quot;: &quot;Audit log. Enterprise admins can view an audit log of sign-ins, permission changes and exports for the last 365 days, and stream it to a SIEM such as Splunk or Datadog.&quot;,
+}
+
+# (query, gold doc, type): keyword = exact identifiers; paraphrase = different words; multi = needs one fact
+QUERIES = [
+ (&quot;ERR-4012&quot;, &quot;api-errors&quot;, &quot;keyword&quot;),
+ (&quot;what does error 5003 mean&quot;, &quot;api-errors&quot;, &quot;keyword&quot;),
+ (&quot;HTTP 429&quot;, &quot;api-rate-limits&quot;, &quot;keyword&quot;),
+ (&quot;AES-256 at rest&quot;, &quot;security-encryption&quot;, &quot;keyword&quot;),
+ (&quot;HMAC-SHA256 signature header&quot;, &quot;webhooks&quot;, &quot;keyword&quot;),
+ (&quot;can I get my money back on a yearly subscription&quot;, &quot;billing-refunds&quot;, &quot;paraphrase&quot;),
+ (&quot;how many calls can my integration make each minute&quot;, &quot;api-rate-limits&quot;, &quot;paraphrase&quot;),
+ (&quot;log in with company identity provider&quot;, &quot;sso-saml&quot;, &quot;paraphrase&quot;),
+ (&quot;recover a project I removed by mistake&quot;, &quot;data-retention&quot;, &quot;paraphrase&quot;),
+ (&quot;download everything we have stored&quot;, &quot;data-export&quot;, &quot;paraphrase&quot;),
+ (&quot;use the phone app without internet&quot;, &quot;mobile-offline&quot;, &quot;paraphrase&quot;),
+ (&quot;who changed permissions last month&quot;, &quot;audit-log&quot;, &quot;paraphrase&quot;),
+ (&quot;cost per user on the team tier&quot;, &quot;seats-pricing&quot;, &quot;paraphrase&quot;),
+ (&quot;add tax number to bill&quot;, &quot;billing-invoices&quot;, &quot;paraphrase&quot;),
+ (&quot;how long until a refund reaches my card&quot;, &quot;billing-refunds&quot;, &quot;multi&quot;),
+ (&quot;how long does the export download link last&quot;, &quot;data-export&quot;, &quot;multi&quot;),
+ (&quot;how many times is a failed webhook retried&quot;, &quot;webhooks&quot;, &quot;multi&quot;),
+ (&quot;when are deleted projects removed from backups&quot;, &quot;data-retention&quot;, &quot;multi&quot;),
+]
+
+SYN = {  # stands in for what a learned embedding knows; deliberately incomplete
+ &quot;money&quot;: &quot;refund&quot;, &quot;back&quot;: &quot;refund&quot;, &quot;yearly&quot;: &quot;annual&quot;, &quot;subscription&quot;: &quot;plan&quot;, &quot;calls&quot;: &quot;requests&quot;,
+ &quot;minute&quot;: &quot;minute&quot;, &quot;integration&quot;: &quot;api&quot;, &quot;identity&quot;: &quot;sso&quot;, &quot;provider&quot;: &quot;okta&quot;, &quot;company&quot;: &quot;enterprise&quot;,
+ &quot;removed&quot;: &quot;deleted&quot;, &quot;recover&quot;: &quot;restored&quot;, &quot;mistake&quot;: &quot;trash&quot;, &quot;everything&quot;: &quot;all&quot;, &quot;stored&quot;: &quot;data&quot;,
+ &quot;download&quot;: &quot;export&quot;, &quot;app&quot;: &quot;apps&quot;, &quot;user&quot;: &quot;seat&quot;, &quot;tier&quot;: &quot;plan&quot;, &quot;bill&quot;: &quot;invoice&quot;,
+ &quot;error&quot;: &quot;err&quot;, &quot;signature&quot;: &quot;signed&quot;,
+}
+STOP = set(&quot;a an the is are be to of and or in on for with my we i can does do what how when who long until each by it at as from&quot;.split())
+
+def toks(s): return [t for t in re.findall(r&quot;[a-z0-9]+(?:-[a-z0-9]+)*&quot;, s.lower())]
+def content(s): return [t for t in toks(s) if t not in STOP]
+def stem(t): return t[:-1] if len(t) &gt; 4 and t.endswith(&quot;s&quot;) else t
+
+# ---------- 1. chunking ----------
+def words_of(text): return text.split()
+def chunk_fixed(text, size, overlap=0):
+    w = words_of(text); step = size - overlap; out = []
+    for i in range(0, max(1, len(w) - overlap), step):
+        out.append(&quot; &quot;.join(w[i:i + size]))
+        if i + size &gt;= len(w): break
+    return out
+def chunk_sentences(text, max_words):
+    sents = re.split(r&quot;(?&lt;=[.;])\s+&quot;, text); out, cur = [], []
+    for s in sents:
+        if cur and len(&quot; &quot;.join(cur + [s]).split()) &gt; max_words: out.append(&quot; &quot;.join(cur)); cur = []
+        cur.append(s)
+    if cur: out.append(&quot; &quot;.join(cur))
+    return out
+
+def build(chunker):
+    chunks = []
+    for doc, text in DOCS.items():
+        title = text.split(&quot;.&quot;)[0]
+        for c in chunker(text):
+            chunks.append((doc, c if c.startswith(title) else title + &quot;. &quot; + c))  # prepend title (contextual chunking)
+    return chunks
+
+# ---------- 2. retrievers ----------
+class BM25:
+    def __init__(self, texts, k1=1.2, b=0.75):
+        self.docs = [[stem(t) for t in content(x)] for x in texts]
+        self.N = len(texts); self.avg = sum(map(len, self.docs)) / self.N; self.k1, self.b = k1, b
+        df = collections.Counter(t for d in self.docs for t in set(d))
+        self.idf = {t: math.log(1 + (self.N - n + 0.5) / (n + 0.5)) for t, n in df.items()}
+        self.tf = [collections.Counter(d) for d in self.docs]
+    def scores(self, q):
+        qt = [stem(t) for t in content(q)]; out = []
+        for d, tf in zip(self.docs, self.tf):
+            s = 0.0
+            for t in qt:
+                f = tf.get(t, 0)
+                if f: s += self.idf[t] * f * (self.k1 + 1) / (f + self.k1 * (1 - self.b + self.b * len(d) / self.avg))
+            out.append(s)
+        return out
+
+DIM = 512
+def embed(text):
+    v = [0.0] * DIM
+    for t in content(text):
+        t = stem(SYN.get(t, t))
+        g = f&quot;#{t}#&quot;
+        for i in range(len(g) - 2):
+            v[hash_(g[i:i + 3]) % DIM] += 1.0
+    n = math.sqrt(sum(x * x for x in v)) or 1.0
+    return [x / n for x in v]
+def hash_(s):  # deterministic (Python&#x27;s hash() is salted per process)
+    h = 2166136261
+    for ch in s: h = ((h ^ ord(ch)) * 16777619) &amp; 0xFFFFFFFF
+    return h
+
+class Dense:
+    def __init__(self, texts): self.E = [embed(t) for t in texts]
+    def scores(self, q):
+        e = embed(q); return [sum(a * b for a, b in zip(e, d)) for d in self.E]
+
+def rank(scores): return sorted(range(len(scores)), key=lambda i: -scores[i])
+def rrf(rankings, k=60):
+    s = collections.defaultdict(float)
+    for r in rankings:
+        for pos, i in enumerate(r): s[i] += 1.0 / (k + pos + 1)
+    return sorted(s, key=lambda i: -s[i])
+
+# ---------- 3. reranker ----------
+def rerank(q, cand, texts):
+    qt = {stem(SYN.get(t, t)) for t in content(q)} | {stem(t) for t in content(q)}
+    def score(i):
+        ct = [stem(t) for t in content(texts[i])]; cs = set(ct)
+        cover = sum(1 for t in qt if t in cs) / max(1, len(qt))
+        pos = [j for j, t in enumerate(ct) if t in qt]
+        prox = 1.0 / (1 + (max(pos) - min(pos))) if len(pos) &gt; 1 else 0.0
+        return cover + 0.5 * prox
+    return sorted(cand, key=lambda i: -score(i))
+
+# ---------- 4. metrics (doc-level: first chunk of the gold doc counts) ----------
+def doc_ranking(chunk_rank, chunks):
+    seen, out = set(), []
+    for i in chunk_rank:
+        d = chunks[i][0]
+        if d not in seen: seen.add(d); out.append(d)
+    return out
+def metrics(ranked_docs, gold):
+    pos = ranked_docs.index(gold) + 1 if gold in ranked_docs else 999
+    return {&quot;r1&quot;: pos &lt;= 1, &quot;r3&quot;: pos &lt;= 3, &quot;r5&quot;: pos &lt;= 5, &quot;mrr&quot;: 1 / pos if pos &lt; 999 else 0.0,
+            &quot;ndcg5&quot;: 1 / math.log2(pos + 1) if pos &lt;= 5 else 0.0}
+
+def evaluate(chunks, method):
+    texts = [c for _, c in chunks]; bm, de = BM25(texts), Dense(texts)
+    agg = collections.defaultdict(lambda: collections.defaultdict(float)); cnt = collections.Counter()
+    for q, gold, typ in QUERIES:
+        rb, rd = rank(bm.scores(q)), rank(de.scores(q))
+        r = {&quot;bm25&quot;: rb, &quot;dense&quot;: rd, &quot;hybrid&quot;: rrf([rb, rd])}.get(method)
+        if method == &quot;hybrid+rerank&quot;: r = rerank(q, rrf([rb, rd])[:20], texts)
+        m = metrics(doc_ranking(r, chunks), gold)
+        for key in (&quot;all&quot;, typ):
+            cnt[key] += 1
+            for k, v in m.items(): agg[key][k] += v
+    return {k: {m: v / cnt[k] for m, v in d.items()} for k, d in agg.items()}
+
+if __name__ == &quot;__main__&quot;:
+    print(f&quot;Corpus: {len(DOCS)} docs, {sum(len(t.split()) for t in DOCS.values())} words; {len(QUERIES)} labelled queries &quot;
+          f&quot;({sum(t==&#x27;keyword&#x27; for *_, t in QUERIES)} keyword, {sum(t==&#x27;paraphrase&#x27; for *_, t in QUERIES)} paraphrase, {sum(t==&#x27;multi&#x27; for *_, t in QUERIES)} specific-fact)&quot;)
+    print()
+    print(&quot;1. Chunking (hybrid retrieval, recall@1 / MRR)&quot;)
+    for name, ch in [(&quot;fixed 20 words, no overlap&quot;, lambda t: chunk_fixed(t, 20)),
+                     (&quot;fixed 20 words, 5 overlap&quot;, lambda t: chunk_fixed(t, 20, 5)),
+                     (&quot;sentence-aware, max 30 words&quot;, lambda t: chunk_sentences(t, 30)),
+                     (&quot;whole document&quot;, lambda t: [t])]:
+        chunks = build(ch); r = evaluate(chunks, &quot;hybrid&quot;)[&quot;all&quot;]
+        print(f&quot;   {name:30s} {len(chunks):3d} chunks   recall@1 {r[&#x27;r1&#x27;]:.2f}   MRR {r[&#x27;mrr&#x27;]:.3f}&quot;)
+    print()
+    chunks = build(lambda t: chunk_sentences(t, 30))
+    print(&quot;2-3. Retrievers on sentence-aware chunks&quot;)
+    print(f&quot;   {&#x27;method&#x27;:15s} {&#x27;R@1&#x27;:&gt;5s} {&#x27;R@3&#x27;:&gt;5s} {&#x27;R@5&#x27;:&gt;5s} {&#x27;MRR&#x27;:&gt;6s} {&#x27;nDCG@5&#x27;:&gt;7s}   R@1 keyword / paraphrase / fact&quot;)
+    for meth in (&quot;bm25&quot;, &quot;dense&quot;, &quot;hybrid&quot;, &quot;hybrid+rerank&quot;):
+        r = evaluate(chunks, meth); a = r[&quot;all&quot;]
+        print(f&quot;   {meth:15s} {a[&#x27;r1&#x27;]:5.2f} {a[&#x27;r3&#x27;]:5.2f} {a[&#x27;r5&#x27;]:5.2f} {a[&#x27;mrr&#x27;]:6.3f} {a[&#x27;ndcg5&#x27;]:7.3f}   &quot;
+              f&quot;{r[&#x27;keyword&#x27;][&#x27;r1&#x27;]:.2f} / {r[&#x27;paraphrase&#x27;][&#x27;r1&#x27;]:.2f} / {r[&#x27;multi&#x27;][&#x27;r1&#x27;]:.2f}&quot;)
+    print()
+    print(&quot;4. Failure probes&quot;)
+    texts = [c for _, c in chunks]; bm, de = BM25(texts), Dense(texts)
+    for q in (&quot;ERR-4090&quot;, &quot;my integration keeps getting throttled&quot;):
+        rb, rd = rank(bm.scores(q)), rank(de.scores(q))
+        print(f&quot;   {q!r}: bm25 top = {chunks[rb[0]][0]} (score {bm.scores(q)[rb[0]]:.2f}), dense top = {chunks[rd[0]][0]}&quot;)
+    print(&quot;   RRF weights: rank 1 adds 1/61 = 0.0164, rank 10 adds 1/70 = 0.0143: fusion rewards agreement, not score scale&quot;)
+</code></pre>
+<p>Output from a real run:</p>
+<pre><code>Corpus: 12 docs, 406 words; 18 labelled queries (5 keyword, 9 paraphrase, 4 specific-fact)
+
+1. Chunking (hybrid retrieval, recall@1 / MRR)
+   fixed 20 words, no overlap      25 chunks   recall@1 0.89   MRR 0.926
+   fixed 20 words, 5 overlap       28 chunks   recall@1 0.89   MRR 0.926
+   sentence-aware, max 30 words    23 chunks   recall@1 0.89   MRR 0.931
+   whole document                  12 chunks   recall@1 0.89   MRR 0.925
+
+2-3. Retrievers on sentence-aware chunks
+   method            R@1   R@3   R@5    MRR  nDCG@5   R@1 keyword / paraphrase / fact
+   bm25             0.89  0.89  0.94  0.908   0.913   1.00 / 0.78 / 1.00
+   dense            1.00  1.00  1.00  1.000   1.000   1.00 / 1.00 / 1.00
+   hybrid           0.89  0.94  1.00  0.931   0.948   1.00 / 0.78 / 1.00
+   hybrid+rerank    0.94  1.00  1.00  0.972   0.979   1.00 / 0.89 / 1.00
+
+4. Failure probes
+   &#x27;ERR-4090&#x27;: bm25 top = api-errors (score 2.36), dense top = api-errors
+   &#x27;my integration keeps getting throttled&#x27;: bm25 top = mobile-offline (score 2.33), dense top = billing-invoices
+   RRF weights: rank 1 adds 1/61 = 0.0164, rank 10 adds 1/70 = 0.0143: fusion rewards agreement, not score scale
+</code></pre>
+
+<h2 id="gauntlet">Interview gauntlet</h2>
+<p>Junior to staff. Answer out loud before opening each one.</p>
+<div id="gq"></div>
+
+<h2 id="traps">Common wrong answers and traps</h2>
+<ul>
+<li><strong>"Just use a vector database."</strong> Dense alone misses identifiers and rare terms; production systems are hybrid.</li>
+<li><strong>"Hybrid is always better."</strong> Fusion can drag a strong retriever down; measure, and rerank.</li>
+<li><strong>"Evaluate by eyeballing answers."</strong> Separate retrieval metrics from generation metrics and keep a golden set.</li>
+<li><strong>"Bigger chunks give more context, so better answers."</strong> They dilute embeddings and distract the model.</li>
+<li><strong>"Long-context models make RAG obsolete."</strong> Cost, latency, permissions and freshness say otherwise.</li>
+<li><strong>Filtering permissions after retrieval:</strong> top k may then contain nothing the user can see, or leak via the answer.</li>
+<li><strong>Trusting an uncalibrated LLM judge.</strong></li>
+<li><strong>Changing the embedding model without re-indexing</strong> the whole corpus: query and document vectors must come from the same model.</li>
+</ul>
+
+<h2 id="quiz">10-minute self-quiz</h2>
+<div id="qz"></div>
+<p><button id="grade" type="button">Check answers</button><span id="score" aria-live="polite"></span></p>
+
+<h2 id="ex">Hands-on exercises</h2>
+<ol>
+<li><strong>Make the harness real.</strong> Replace the toy encoder with a sentence-transformers model and the reranker with a cross-encoder; run on 100 documents from your own domain with 50 labelled queries and report the four-row table.</li>
+<li><strong>Chunking study.</strong> On long documents (manuals, policies), compare fixed 256 tokens, structure-aware, and contextual (title + section prepended) chunks on recall@5; explain the winner with three failing examples.</li>
+<li><strong>Faithfulness judge.</strong> Write an LLM judge that checks each sentence of an answer against the retrieved passages; label 50 answers by hand and report the judge's agreement with you before using it.</li>
+</ol>
+
+<h2 id="read">Further reading</h2>
+<ul>
+<li>Lewis et al., "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks" (NeurIPS 2020).</li>
+<li>Robertson and Zaragoza, "The Probabilistic Relevance Framework: BM25 and Beyond" (2009).</li>
+<li>Cormack, Clarke and Buettcher, "Reciprocal Rank Fusion outperforms Condorcet and individual rank learning methods" (SIGIR 2009).</li>
+<li>Karpukhin et al., "Dense Passage Retrieval" (2020); Khattab and Zaharia, "ColBERT" (2020); Formal et al., "SPLADE" (2021).</li>
+<li>Thakur et al., "BEIR" (2021) and the MTEB leaderboard.</li>
+<li>Liu et al., "Lost in the Middle" (2023); Gao et al., "HyDE" (2022).</li>
+<li>Anthropic, "Introducing Contextual Retrieval" (2024); Es et al., "RAGAS" (2023).</li>
+<li>Malkov and Yashunin, "HNSW" (2016).</li>
+</ul>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("src").textContent);$("cp").textContent="Copied";}catch(e){$("cp").textContent="Select and copy";}setTimeout(()=>{$("cp").textContent="Copy";},1500);});
+const EX=[
+["ERR-4090","api-errors",["api-errors","webhooks","api-rate-limits"],["api-errors","webhooks","security-encryption"],"Identifier query: BM25 matches the exact token; an embedding sees ERR-4090 as close to ERR-4012 and other codes, which matters once each code has its own page."],
+["can I get my money back on a yearly subscription","billing-refunds",["seats-pricing","billing-invoices","billing-refunds"],["billing-refunds","seats-pricing","billing-invoices"],"Paraphrase: none of 'money back' or 'yearly' appears in the refund doc, so BM25 ranks pricing first; dense understands it; fusion puts the agreed-on document near the top and the reranker settles it."],
+["how long does the export download link last","data-export",["data-export","data-retention","webhooks"],["data-export","data-retention","audit-log"],"Both agree: fusion is confident. Agreement between independent retrievers is the strongest signal RRF uses."],
+["my integration keeps getting throttled","api-rate-limits",["mobile-offline","webhooks","api-errors"],["billing-invoices","api-errors","webhooks"],"Vocabulary gap: the doc says 'rate limits' and '429', the user says 'throttled'. Both retrievers miss, so fusion cannot help. Fix with query rewriting or by enriching the doc with common user phrasings."]];
+function fuse(a,b){const s={};[a,b].forEach(r=>r.forEach((d,i)=>{s[d]=(s[d]||0)+1/(61+i);}));return Object.keys(s).sort((x,y)=>s[y]-s[x]).slice(0,3);}
+$("qs").innerHTML=EX.map((e,i)=>'<option value="'+i+'">'+e[0]+'</option>').join("");
+function show(){const [q,g,b,d,n]=EX[+$("qs").value];const li=r=>r.map(x=>'<li'+(x===g?' class="hit"':'')+'>'+x+'</li>').join("");
+ $("lb").innerHTML=li(b);$("ld").innerHTML=li(d);$("lh").innerHTML=li(fuse(b,d));$("note").textContent=n;}
+$("qs").addEventListener("input",show);$("qs").addEventListener("change",show);show();
+
+{let h="";const B=(x,y,w,t,c)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="34" rx="8" fill="'+(c||"var(--paper)")+'" stroke="var(--ink)"/><text x="'+(x+w/2)+'" y="'+(y+22)+'" text-anchor="middle">'+t+'</text>';
+ const A=(x1,y1,x2,y2)=>'<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="var(--mute)" stroke-width="1.5"/>';
+ h+='<text x="10" y="18" fill="var(--mute)">Ingestion (offline)</text>';
+ ["parse","chunk + context","embed","index"].forEach((t,i)=>{h+=B(10+i*150,28,130,t);if(i)h+=A(10+i*150-20,45,10+i*150,45);});
+ h+='<text x="620" y="40" fill="var(--mute)">vector + BM25</text>';
+ h+='<text x="10" y="108" fill="var(--mute)">Query (online)</text>';
+ ["rewrite + filter","BM25 ∥ dense","RRF fuse","rerank","LLM + cite"].forEach((t,i)=>{h+=B(10+i*150,118,130,t,i==3?"var(--or-soft)":null);if(i)h+=A(10+i*150-20,135,10+i*150,135);});
+ h+='<text x="10" y="185" fill="var(--mute)">top 50-100 per index → top 5-10 after rerank → answer with chunk citations</text>';$("psvg").innerHTML=h;}
+
+const G=[
+["Junior","What is RAG and why use it instead of fine-tuning for knowledge?","Retrieve relevant passages and put them in the prompt. Fresh, citable, permission-aware, no retraining when docs change. Fine-tuning teaches style/format/behaviour, not reliable up-to-date facts."],
+["Junior","What is a chunk and why does size matter?","The unit indexed and retrieved. Too small loses context needed to match or answer; too large dilutes the embedding and wastes context tokens. 200-500 tokens with overlap is a starting point, structure-aware splitting is better."],
+["Junior","BM25 vs embeddings?","BM25: lexical, exact terms, IDF-weighted, great for IDs and rare words, fails on paraphrase. Embeddings: semantic similarity, handles paraphrase, blurs exact tokens and numbers."],
+["Mid","Explain Reciprocal Rank Fusion.","Score = Σ over retrievers of 1/(k + rank), k ≈ 60. Uses ranks so scales don't matter, rewards agreement, needs no tuning. Weighted score fusion is the tunable alternative."],
+["Mid","Bi-encoder vs cross-encoder?","Bi-encoder embeds query and doc separately (precompute docs, fast ANN search, less accurate). Cross-encoder reads the pair jointly (accurate, one pass per pair, only feasible on top-k). Retrieve with bi-encoder, rerank with cross-encoder."],
+["Mid","Which retrieval metrics would you track?","Recall@k (did the answer reach the context), MRR (rank of first hit), nDCG@k (graded ranking quality), plus context precision. Stratified by query type."],
+["Mid","How do you build an eval set without labels?","Mine real queries from logs/tickets; generate synthetic questions per chunk with an LLM and keep the source chunk as the label; human-review a sample; add every production failure."],
+["Mid","What is faithfulness and how do you measure it?","Whether each claim in the answer is supported by retrieved context. Split answer into claims, check each against passages with an NLI model or calibrated LLM judge."],
+["Senior","Answers are wrong. How do you debug?","Split the pipeline: was the right passage retrieved (check recall on that query)? Was it ranked high enough to be included? Was it parsed and chunked intact? If yes to all, the problem is generation (prompt, ordering, distraction). Log every stage's IDs to make this possible."],
+["Senior","How do you handle access control?","Store ACL metadata per chunk, filter inside the vector and BM25 query (pre-filter) by the user's groups; never post-filter generated text. Watch ANN recall under restrictive filters; use filtered-HNSW support or partition by tenant."],
+["Senior","What is contextual retrieval?","Prepend each chunk with document- and section-level context (title, path, or an LLM-written situating sentence) before embedding and BM25 indexing. Anthropic reported 49% fewer retrieval failures, 67% with reranking."],
+["Senior","When does hybrid hurt?","When one retriever is much better for a query class, rank fusion lets the weaker one push its noise up (seen in the code: hybrid R@1 0.89 vs dense 1.00). Tune weights per query type, or rely on a reranker over the union."],
+["Senior","How do you handle multi-hop questions?","Query decomposition into sub-questions, iterative retrieve-then-reason (agentic RAG), or graph-based retrieval over extracted entities. Evaluate on a multi-hop slice of the golden set."],
+["Staff","Design RAG over 50M documents for 5,000 tenants.","Per-tenant partitions or tenant filters; incremental ingestion with CDC and versioning; layout-aware parsing; hybrid index (sharded HNSW + BM25/OpenSearch); query rewrite; rerank top 100; caching of embeddings and frequent queries; evals per tenant slice; cost controls on reranker and LLM; observability per stage."],
+["Staff","How would you roll out a new embedding model?","Re-embed the full corpus into a new index (shadow), compare offline on the golden set by slice, A/B or interleave online, switch atomically, keep the old index for rollback. Never mix vectors from two models in one index."],
+["Staff","What are RAG security risks?","Indirect prompt injection in retrieved content, data exfiltration through tool calls or links, permission leaks, poisoning of indexed sources. Mitigate: treat context as untrusted, restrict tools, filter ACLs at retrieval, sanitise output links, monitor."],
+["Staff","How do you decide between RAG, long context and fine-tuning?","RAG for large, changing, permissioned knowledge with citations. Long context for a few documents per request when cost and latency allow. Fine-tuning for format, tone, domain language or task skill. Often combined: a fine-tuned or prompted model over RAG."]
+];
+$("gq").innerHTML=G.map(([l,q,a])=>'<details><summary><span class="lv">'+l+'</span><span>'+q+'</span></summary><div class="a">'+a+'</div></details>').join("");
+
+const Q=[
+["Which retriever is strongest on exact error codes?",["Dense","BM25","Neither","Reranker only"],1,"Exact token matching with IDF."],
+["RRF with k = 60 gives rank 1 a contribution of…",["1","1/60","1/61","0.5"],2,"1/(k + 1)."],
+["A cross-encoder…",["Embeds query and doc separately","Reads query and doc together","Replaces BM25","Is used for indexing"],1,"Joint attention over the pair."],
+["Recall@5 measures…",["Answer correctness","Whether a relevant passage is in the top 5","Latency","Faithfulness"],1,"Retrieval coverage."],
+["Faithfulness asks whether…",["The answer is fluent","Every claim is supported by the context","Retrieval was fast","The user liked it"],1,"Grounding."],
+["Permissions should be enforced…",["After generation","Inside retrieval as a filter","In the prompt","Never"],1,"Pre-filter."],
+["Lost in the Middle suggests placing the best passages…",["In the middle","At the start and end","Randomly","Only at the end"],1,"Positional bias."],
+["Changing the embedding model requires…",["Nothing","Re-embedding the corpus","Only re-embedding queries","Retraining BM25"],1,"Same model for both sides."],
+["Hybrid search can underperform its best input when…",["Both retrievers agree","One retriever is much weaker on that query type","k is 60","Chunks overlap"],1,"Fusion dilutes."],
+["The first thing to check when answers are wrong:",["Model temperature","Whether the right passage was retrieved","Prompt wording","GPU"],1,"Retrieval first."]
+];
+$("qz").innerHTML=Q.map(([q,o],i)=>'<div class="q" id="q'+i+'"><p>'+(i+1)+'. '+q+'</p>'+o.map((t,j)=>'<label for="r'+i+'_'+j+'"><input type="radio" name="r'+i+'" id="r'+i+'_'+j+'" value="'+j+'">'+t+'</label>').join("")+'<div class="why" hidden></div></div>').join("");
+$("grade").addEventListener("click",()=>{let sc=0;Q.forEach(([,o,c,w],i)=>{const d=$("q"+i),sel=d.querySelector("input:checked"),ok=sel&&+sel.value===c;if(ok)sc++;d.className="q "+(ok?"ok":"no");const y=d.querySelector(".why");y.hidden=false;y.textContent=(ok?"Correct. ":"Answer: "+o[c]+". ")+w;});$("score").textContent=sc+" / "+Q.length;});
+}
+</script>
+</body>
+</html>
